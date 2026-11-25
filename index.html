@@ -19,6 +19,11 @@
     --warn-fg: #8a1010;
     --button-bg: #0b3b8c;
     --button-fg: #ffffff;
+    --series-endorser: #2a78d6;
+    --series-own: #eb6834;
+    --series-certificate: #1baf7a;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -36,6 +41,11 @@
       --warn-fg: #ffd9d6;
       --button-bg: #8fb4ff;
       --button-fg: #0e1116;
+      --series-endorser: #3987e5;
+      --series-own: #d95926;
+      --series-certificate: #199e70;
+      --grid: #2c2c2a;
+      --axis: #4a4f57;
       color-scheme: dark;
     }
   }
@@ -53,6 +63,11 @@
     --warn-fg: #ffd9d6;
     --button-bg: #8fb4ff;
     --button-fg: #0e1116;
+    --series-endorser: #3987e5;
+    --series-own: #d95926;
+    --series-certificate: #199e70;
+    --grid: #2c2c2a;
+    --axis: #4a4f57;
     color-scheme: dark;
   }
   html { font-size: 22px; }
@@ -105,13 +120,35 @@
   .controls button { margin: 0; }
   .speed { font-weight: 700; font-size: 1.1rem; }
   .counts.compact { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .count.headline { border-color: var(--endorser-fg); }
   .rows { max-height: 70vh; overflow: auto; }
   #replay table { font-size: 0.75rem; }
   #replay th { font-size: 0.6rem; }
   #replay th, #replay td { padding: 0.3rem 0.25rem; }
   #replay td .tag { font-size: 0.7rem; margin-bottom: 0.15rem; }
   .slot { color: var(--muted); font-size: 0.85em; }
+  .chart { margin: 0.6rem 0 0.8rem; }
+  .chart-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.3rem 1.2rem; margin-bottom: 0.4rem; }
+  .hero b { display: block; font-size: 2.6rem; font-weight: 650; line-height: 1.1; }
+  .hero span { color: var(--muted); font-size: 0.8rem; }
+  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; }
+  .legend li { display: flex; align-items: center; gap: 0.35rem; }
+  .swatch { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 3px; }
+  [data-legend="endorser"] .swatch { background-color: var(--series-endorser); }
+  [data-legend="own"] .swatch { background-color: var(--series-own); }
+  #replay-plot { width: 100%; min-height: 4rem; }
+  #replay-plot svg { display: block; overflow: visible; }
+  #replay-plot text { fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #replay-plot .row-label { fill: var(--fg); }
+  #replay-plot .grid { stroke: var(--grid); stroke-width: 1; }
+  #replay-plot .baseline { stroke: var(--axis); stroke-width: 1; }
+  #replay-plot .endorser, #replay-plot .announcement { fill: var(--series-endorser); }
+  #replay-plot .own { fill: var(--series-own); }
+  #replay-plot .certificate { fill: var(--series-certificate); }
+  #replay-plot .hit { fill: transparent; }
+  #replay-plot g[data-block]:hover .hit { fill: var(--line); opacity: 0.35; }
+  #replay-plot .grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow 0.4s ease-out; }
+  @keyframes grow { from { transform: scaleY(0); } }
+  @media (prefers-reduced-motion: reduce) { #replay-plot .grow { animation: none; } }
 </style>
 <script src="block-view.js"></script>
 </head>
@@ -132,8 +169,18 @@
       <span class="speed" id="replay-speed"></span>
       <span class="note" id="replay-status"></span>
     </div>
+    <figure id="replay-chart" class="chart">
+      <div class="chart-head">
+        <div class="hero"><b id="replay-endorser-total">0</b><span>transactions carried by endorser blocks</span></div>
+        <ul class="legend">
+          <li data-legend="endorser"><span class="swatch"></span>through the endorser block</li>
+          <li data-legend="own"><span class="swatch"></span>in the block itself</li>
+        </ul>
+      </div>
+      <div id="replay-plot"><p class="note">The chart fills in block by block as the replay plays.</p></div>
+      <figcaption class="note" id="replay-caption"></figcaption>
+    </figure>
     <div class="counts compact">
-      <div class="count headline"><b id="replay-endorser-total">0</b><span>transactions carried by endorser blocks</span></div>
       <div class="count"><b id="replay-certified">0</b><span>Leios certificates</span></div>
       <div class="count"><b id="replay-blocks">0</b><span>blocks played</span></div>
       <div class="count"><b id="replay-clock">&nbsp;</b><span>chain time, UTC</span></div>
@@ -517,10 +564,128 @@
     document.getElementById("replay-feed").prepend(row);
   }
 
+  // Replay chart.
+  const plot = document.getElementById("replay-plot");
+  const chart = { blocks: [], shown: 0, width: 0, layout: null, bars: null };
+
+  function svgEl(tag, attrs, ...children) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    for (const child of children) node.append(child);
+    return node;
+  }
+
+  function tickStep(peak) {
+    const raw = peak / 4;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    return [1, 2, 5, 10].map((factor) => factor * power).find((step) => step >= raw);
+  }
+
+  function squareBar(x, y, width, height) {
+    return height === 0 ? `M ${x} ${y} H ${x + width}` : `M ${x} ${y + height} V ${y} H ${x + width} V ${y + height} Z`;
+  }
+
+  function roundedBar(x, y, width, height) {
+    if (height === 0) return squareBar(x, y, width, height);
+    const r = Math.min(4, width / 2, height);
+    return `M ${x} ${y + height} V ${y + r} Q ${x} ${y} ${x + r} ${y} H ${x + width - r} Q ${x + width} ${y} ${x + width} ${y + r} V ${y + height} Z`;
+  }
+
+  const barCentre = (layout, index) => layout.left + index * layout.slot + layout.slot / 2;
+
+  function drawChartFrame() {
+    const blocks = chart.blocks;
+    const width = plot.clientWidth;
+    const small = width < 600;
+    const font = small ? 12 : 15;
+    const peak = Math.max(1, ...blocks.map((block) => block.summary.txCount));
+    const step = tickStep(peak);
+    const top = Math.ceil(peak / step) * step;
+    const left = Math.ceil(number(top).length * font * 0.62) + 8;
+    const slot = (width - left) / blocks.length;
+    const padTop = font;
+    const baseline = padTop + (small ? 170 : 300);
+    const markHeight = 8;
+    const firstLabel = baseline + 10 + font;
+    const firstRow = firstLabel + 5;
+    const secondLabel = firstRow + markHeight + 10 + font;
+    const secondRow = secondLabel + 5;
+    const timeLabel = secondRow + markHeight + 8 + font;
+    const layout = {
+      left, slot, padTop, baseline, markHeight,
+      barWidth: Math.max(1, Math.min(24, slot - 2)),
+      perTx: (baseline - padTop) / top,
+      rows: [firstRow, secondRow],
+      bottom: secondRow + markHeight,
+    };
+    const root = svgEl("svg", { width, height: timeLabel + 4, "font-size": font, role: "img", "aria-label": "Transactions in each block, in the block itself and through its endorser block" });
+    for (let value = 0; value <= top; value += step) {
+      const y = baseline - value * layout.perTx;
+      if (value > 0) root.append(svgEl("line", { class: "grid", x1: left, x2: width, y1: y, y2: y }));
+      root.append(svgEl("text", { x: left - 6, y: y + font * 0.35, "text-anchor": "end" }, number(value)));
+    }
+    root.append(svgEl("line", { class: "baseline", "data-role": "baseline", x1: left, x2: width, y1: baseline, y2: baseline }));
+    root.append(svgEl("text", { class: "row-label", x: left, y: firstLabel }, "Announces an endorser block"));
+    root.append(svgEl("text", { class: "row-label", x: left, y: secondLabel }, "Carries a Leios certificate"));
+    const labels = Math.min(small ? 4 : 7, blocks.length);
+    for (let k = 0; k < labels; k++) {
+      const index = labels === 1 ? 0 : Math.round((k * (blocks.length - 1)) / (labels - 1));
+      const anchor = k === 0 ? "start" : k === labels - 1 ? "end" : "middle";
+      root.append(svgEl("text", { "data-tick": "", "data-height": blocks[index].summary.height, x: barCentre(layout, index), y: timeLabel, "text-anchor": anchor },
+        utc(blocks[index].time).slice(11, 16)));
+    }
+    chart.bars = svgEl("g", {});
+    root.append(chart.bars);
+    plot.replaceChildren(root);
+    chart.layout = layout;
+    chart.width = width;
+  }
+
+  function addChartBar(index, animate) {
+    const { summary, time } = chart.blocks[index];
+    const { left, slot, barWidth, baseline, perTx, rows, markHeight, padTop, bottom } = chart.layout;
+    const x = left + index * slot + (slot - barWidth) / 2;
+    const own = summary.origin ? summary.origin.own : null;
+    const endorser = summary.origin ? summary.origin.endorser : null;
+    const ownHeight = (own ?? 0) * perTx;
+    const endorserHeight = (endorser ?? 0) * perTx;
+    const endorserBottom = ownHeight > 0 ? baseline - ownHeight - 2 : baseline;
+    const ownBar = endorserHeight > 0 ? squareBar : roundedBar;
+    const description = summary.origin
+      ? `${number(endorser)} through the endorser block, ${number(own)} in the block itself`
+      : "header and body disagree about the certificate";
+    const group = svgEl("g", { "data-block": "", "data-height": summary.height },
+      svgEl("title", {}, `Block ${number(summary.height)} at ${utc(time).slice(11)} UTC: ${description}`),
+      svgEl("rect", { class: "hit", x: left + index * slot, y: padTop, width: slot, height: bottom - padTop }),
+      svgEl("g", animate ? { class: "grow" } : {},
+        svgEl("path", { class: "own", "data-series": "own", "data-count": own ?? "unknown", d: ownBar(x, baseline - ownHeight, barWidth, ownHeight) }),
+        svgEl("path", { class: "endorser", "data-series": "endorser", "data-count": endorser ?? "unknown", d: roundedBar(x, endorserBottom - endorserHeight, barWidth, endorserHeight) })));
+    const marker = (kind, y) => svgEl("rect", { class: kind, "data-marker": kind, "data-height": summary.height, x, y, width: barWidth, height: markHeight, rx: Math.min(2, barWidth / 2) });
+    if (summary.announcement) group.append(marker("announcement", rows[0]));
+    if (summary.certificate === "certifies") group.append(marker("certificate", rows[1]));
+    chart.bars.append(group);
+  }
+
+  function startChart(blocks) {
+    chart.blocks = blocks;
+    chart.shown = 0;
+    drawChartFrame();
+    const day = new Date(blocks[0].time).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    document.getElementById("replay-caption").textContent = `Each bar is one block, oldest on the left, labelled with its time in UTC on ${day}.`;
+  }
+
+  new ResizeObserver(() => {
+    if (chart.blocks.length === 0 || plot.clientWidth === chart.width) return;
+    drawChartFrame();
+    for (let index = 0; index < chart.shown; index++) addChartBar(index, false);
+  }).observe(plot);
+
   function playHistory(blocks) {
     document.getElementById("replay-feed").replaceChildren();
     const totals = { blocks: 0, certified: 0, endorserTxs: 0 };
     showReplayTotals(totals);
+    startChart(blocks);
+    replay.querySelector(".controls").scrollIntoView({ block: "start", behavior: "smooth" });
     const start = performance.now();
     const first = blocks[0].time;
     const last = blocks[blocks.length - 1].time;
@@ -529,7 +694,12 @@
     return new Promise((resolve) => {
       function tick() {
         const chainTime = Math.min(last, first + (performance.now() - start) * replaySpeed);
-        while (index < blocks.length && blocks[index].time <= chainTime) addReplayRow(blocks[index++].summary, totals);
+        while (index < blocks.length && blocks[index].time <= chainTime) {
+          addReplayRow(blocks[index].summary, totals);
+          addChartBar(index, true);
+          index += 1;
+          chart.shown = index;
+        }
         showReplayTotals(totals);
         document.getElementById("replay-clock").textContent = utc(chainTime).slice(11);
         if (index < blocks.length) setTimeout(tick, 100);

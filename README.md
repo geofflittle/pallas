@@ -4,7 +4,7 @@ A static page that shows the Leios testnet (Musashi) as the public Dolos endpoin
 
 Open `index.html` in a browser. It loads its packages from jsDelivr and reads the endpoint directly.
 
-The Replay button fetches the blocks between the heights in the `data-from-height` and `data-to-height` attributes of the replay section, then plays them at the `data-speed` multiple of the time they took to produce.
+The Replay button fetches the blocks between the heights in the `data-from-height` and `data-to-height` attributes of the replay section, then plays them at the `data-speed` multiple of the time they took to produce. A chart above the table adds one bar per block as it plays, split into the transactions in the block itself and those arriving through its endorser block, with a row each for announcements and certificates.
 
 ## Check
 
