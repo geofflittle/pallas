@@ -6,197 +6,255 @@
 <title>Leios on Musashi</title>
 <style>
   :root {
-    --bg: #ffffff;
-    --fg: #111418;
-    --muted: #4a5260;
-    --line: #c9ced6;
-    --panel: #f3f5f8;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --fg: #0b0b0b;
+    --muted: #52514e;
+    --faint: #898781;
+    --ring: rgba(11, 11, 11, 0.10);
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --series-endorser: #2a78d6;
+    --series-own: #eb6834;
+    --series-certificate: #1baf7a;
+    --never: #52514e;
     --endorser-bg: #dbe8ff;
     --endorser-fg: #0b3b8c;
     --certificate-bg: #d9f2df;
     --certificate-fg: #0d5a22;
     --warn-bg: #fde2e1;
     --warn-fg: #8a1010;
-    --button-bg: #0b3b8c;
-    --button-fg: #ffffff;
-    --series-endorser: #2a78d6;
-    --series-own: #eb6834;
-    --series-certificate: #1baf7a;
-    --grid: #e1e0d9;
-    --axis: #c3c2b7;
+    --button-bg: #0b0b0b;
+    --button-fg: #fcfcfb;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0e1116;
-      --fg: #f1f3f6;
-      --muted: #b4bcc8;
-      --line: #3a4250;
-      --panel: #181d25;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --fg: #f0efec;
+      --muted: #c3c2b7;
+      --faint: #898781;
+      --ring: rgba(255, 255, 255, 0.10);
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --series-endorser: #3987e5;
+      --series-own: #d95926;
+      --series-certificate: #199e70;
+      --never: #c3c2b7;
       --endorser-bg: #1c3463;
       --endorser-fg: #d6e4ff;
       --certificate-bg: #17452a;
       --certificate-fg: #d3f5dc;
       --warn-bg: #5c1a1a;
       --warn-fg: #ffd9d6;
-      --button-bg: #8fb4ff;
-      --button-fg: #0e1116;
-      --series-endorser: #3987e5;
-      --series-own: #d95926;
-      --series-certificate: #199e70;
-      --grid: #2c2c2a;
-      --axis: #4a4f57;
+      --button-bg: #f0efec;
+      --button-fg: #0d0d0d;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #0e1116;
-    --fg: #f1f3f6;
-    --muted: #b4bcc8;
-    --line: #3a4250;
-    --panel: #181d25;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --fg: #f0efec;
+    --muted: #c3c2b7;
+    --faint: #898781;
+    --ring: rgba(255, 255, 255, 0.10);
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --series-endorser: #3987e5;
+    --series-own: #d95926;
+    --series-certificate: #199e70;
+    --never: #c3c2b7;
     --endorser-bg: #1c3463;
     --endorser-fg: #d6e4ff;
     --certificate-bg: #17452a;
     --certificate-fg: #d3f5dc;
     --warn-bg: #5c1a1a;
     --warn-fg: #ffd9d6;
-    --button-bg: #8fb4ff;
-    --button-fg: #0e1116;
-    --series-endorser: #3987e5;
-    --series-own: #d95926;
-    --series-certificate: #199e70;
-    --grid: #2c2c2a;
-    --axis: #4a4f57;
+    --button-bg: #f0efec;
+    --button-fg: #0d0d0d;
     color-scheme: dark;
   }
-  html { font-size: 22px; }
+  html { font-size: 20px; }
   body {
     margin: 0;
-    background: var(--bg);
+    background: var(--page);
     color: var(--fg);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     line-height: 1.4;
   }
-  main { max-width: 1500px; margin: 0 auto; padding: 1rem 16px 3rem; }
-  header { border-bottom: 2px solid var(--line); padding-bottom: 0.6rem; margin-bottom: 1rem; }
-  h1 { font-size: 1.7rem; margin: 0 0 0.2rem; }
-  h2 { font-size: 1.35rem; margin: 1.6rem 0 0.6rem; }
+  main { max-width: 1500px; margin: 0 auto; padding: 0.8rem 16px 3rem; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2rem 1rem; margin-bottom: 0.8rem; }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 650; }
+  h2 { font-size: 1.3rem; margin: 2rem 0 0.6rem; }
   h3 { font-size: 1.05rem; margin: 0 0 0.5rem; }
-  .endpoint { color: var(--muted); font-size: 0.8rem; margin: 0; }
-  #status { font-size: 0.85rem; margin: 0.3rem 0 0; color: var(--muted); }
+  .endpoint, #status { color: var(--muted); font-size: 0.75rem; margin: 0; }
   code, .hash { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-  .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.6rem; margin-bottom: 0.8rem; }
-  .count { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; }
-  .count b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
-  .count span { color: var(--muted); font-size: 0.8rem; }
+  button {
+    font: inherit; font-size: 0.85rem; cursor: pointer;
+    background: var(--button-bg); color: var(--button-fg);
+    border: 0; border-radius: 8px; padding: 0.4rem 0.85rem; margin: 0 0.4rem 0.4rem 0;
+  }
+  button.quiet { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--axis); }
+  button.small { font-size: 0.75rem; padding: 0.15rem 0.6rem; margin: 0; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--series-endorser); outline-offset: 2px; }
+
+  .stage { background: var(--surface); box-shadow: 0 0 0 1px var(--ring); border-radius: 16px; padding: 1.1rem 1.2rem 1rem; }
+  .headline { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.6rem 2rem; }
+  .hero b { display: block; font-size: clamp(3rem, 8vw, 5.6rem); font-weight: 650; line-height: 1; letter-spacing: -0.02em; }
+  .hero span { display: block; color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
+  .stats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; }
+  .stats b { display: block; font-size: 1.6rem; font-weight: 650; line-height: 1.1; }
+  .stats span { color: var(--muted); font-size: 0.72rem; }
+  .range { color: var(--muted); font-size: 0.8rem; margin: 0.7rem 0 0.2rem; }
+  .legend { list-style: none; margin: 0.5rem 0 0.3rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; font-size: 0.72rem; color: var(--muted); }
+  .legend li { display: flex; align-items: center; gap: 0.35rem; }
+  .swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; box-sizing: border-box; }
+  [data-legend="endorser"] .swatch { background-color: var(--series-endorser); }
+  [data-legend="own"] .swatch { background-color: var(--series-own); }
+  [data-legend="never"] .swatch { background-color: transparent; border: 2px solid var(--never); height: 0.45rem; }
+  [data-legend="link"] .swatch { background-color: var(--series-endorser); height: 2px; width: 1.1rem; border-radius: 1px; }
+  figure { margin: 0; }
+  #detail-plot { width: 100%; min-height: 12rem; transition: opacity 0.25s ease; }
+  #detail-plot.stale { opacity: 0.35; }
+  #detail-plot svg { display: block; }
+  #detail-plot text { fill: var(--faint); font-variant-numeric: tabular-nums; }
+  #detail-plot .row-label { fill: var(--muted); }
+  #detail-plot .cap-label { fill: var(--fg); font-weight: 650; transition: transform 0.45s ease; }
+  #detail-plot .grid { stroke: var(--grid); stroke-width: 1; }
+  #detail-plot .baseline { stroke: var(--axis); stroke-width: 1; }
+  #detail-plot .endorser { fill: var(--series-endorser); }
+  #detail-plot .own { fill: var(--series-own); }
+  #detail-plot .announcement { fill: var(--series-endorser); }
+  #detail-plot .announcement.never { fill: none; stroke: var(--never); stroke-width: 1.5; }
+  #detail-plot .announcement.waiting { opacity: 0.5; }
+  #detail-plot .certificate { fill: var(--series-certificate); }
+  #detail-plot .link { fill: none; stroke: var(--series-endorser); stroke-width: 2; stroke-linecap: round; transition: d 0.45s ease, opacity 0.2s ease; }
+  #detail-plot .link.dim { opacity: 0.4; }
+  #detail-plot .skeleton { fill: var(--axis); animation: pulse 1.2s ease-in-out infinite alternate; }
+  #detail-plot .hit { fill: transparent; }
+  #detail-plot g[data-block] { transition: transform 0.45s ease; }
+  #detail-plot g[data-block]:hover .hit { fill: var(--axis); opacity: 0.35; }
+  #detail-plot .appear { animation: appear 0.35s ease-out; }
+  #detail-plot .grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow 0.45s ease-out; }
+  @keyframes grow { from { transform: scaleY(0); } }
+  @keyframes appear { from { opacity: 0; } }
+  @keyframes pulse { from { opacity: 0.35; } to { opacity: 0.9; } }
+  .readout { min-height: 2.4em; margin: 0.3rem 0 0; font-size: 0.85rem; }
+  #detail-status { font-size: 0.75rem; color: var(--muted); margin: 0.2rem 0 0; min-height: 1.4em; }
+  #detail-status.error { color: var(--warn-fg); }
+  #detail-status button { margin: 0 0 0 0.5rem; }
+
+  .timeline { margin-top: 1rem; }
+  .timeline-title { font-size: 0.72rem; color: var(--muted); margin: 0 0 0.3rem; }
+  .strip { position: relative; height: 64px; }
+  .strip svg { position: absolute; inset: 0; display: block; }
+  .strip .activity { fill: var(--series-endorser); }
+  .strip .strip-base { stroke: var(--axis); stroke-width: 1; }
+  .strip input[type="range"] {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+    -webkit-appearance: none; appearance: none; background: transparent; cursor: ew-resize;
+  }
+  .strip input[type="range"]::-webkit-slider-runnable-track { height: 64px; background: transparent; }
+  .strip input[type="range"]::-moz-range-track { height: 64px; background: transparent; }
+  .strip input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 12px; height: 64px; border-radius: 4px;
+    background: color-mix(in srgb, var(--fg) 14%, transparent); border: 2px solid var(--fg); box-sizing: border-box;
+  }
+  .strip input[type="range"]::-moz-range-thumb {
+    width: 12px; height: 64px; border-radius: 4px;
+    background: color-mix(in srgb, var(--fg) 14%, transparent); border: 2px solid var(--fg); box-sizing: border-box;
+  }
+  .dates { position: relative; height: 1.2rem; font-size: 0.65rem; color: var(--faint); }
+  .dates span { position: absolute; top: 0.15rem; white-space: nowrap; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.6rem 0 0; }
+  .controls button { margin: 0; }
+
+  .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.6rem; margin-bottom: 0.8rem; }
+  .count { background: var(--surface); box-shadow: 0 0 0 1px var(--ring); border-radius: 10px; padding: 0.5rem 0.7rem; }
+  .count b { display: block; font-size: 1.5rem; }
+  .count span { color: var(--muted); font-size: 0.75rem; }
   .table-wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
   tr.earlier td { color: var(--muted); opacity: 0.6; }
   tr.undone td { text-decoration: line-through; }
-  .tag { display: inline-block; border-radius: 6px; padding: 0.05rem 0.45rem; font-size: 0.85rem; font-weight: 600; }
+  .tag { display: inline-block; border-radius: 6px; padding: 0.05rem 0.45rem; font-size: 0.8rem; font-weight: 600; }
   .tag.endorser { background: var(--endorser-bg); color: var(--endorser-fg); }
   .tag.certificate { background: var(--certificate-bg); color: var(--certificate-fg); }
   .tag.warn { background: var(--warn-bg); color: var(--warn-fg); }
-  button {
-    font: inherit; font-size: 0.9rem; cursor: pointer;
-    background: var(--button-bg); color: var(--button-fg);
-    border: 0; border-radius: 8px; padding: 0.35rem 0.8rem; margin: 0 0.4rem 0.4rem 0;
-  }
-  button.small { font-size: 0.8rem; padding: 0.15rem 0.6rem; margin: 0; }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 0.8rem; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem 1rem; min-width: 0; }
+  .card { background: var(--surface); box-shadow: 0 0 0 1px var(--ring); border-radius: 10px; padding: 0.8rem 1rem; min-width: 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.8rem; margin: 0; }
   dt { color: var(--muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
   ol.hashes { margin: 0.3rem 0 0; padding-left: 1.4rem; }
-  .note { color: var(--muted); font-size: 0.85rem; }
+  .note { color: var(--muted); font-size: 0.8rem; }
   .error { color: var(--warn-fg); background: var(--warn-bg); padding: 0.4rem 0.6rem; border-radius: 6px; }
   .tx { margin-bottom: 1rem; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0; }
-  .controls button { margin: 0; }
-  .speed { font-weight: 700; font-size: 1.1rem; }
-  .counts.compact { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .rows { max-height: 70vh; overflow: auto; }
-  #replay table { font-size: 0.75rem; }
-  #replay th { font-size: 0.6rem; }
-  #replay th, #replay td { padding: 0.3rem 0.25rem; }
-  #replay td .tag { font-size: 0.7rem; margin-bottom: 0.15rem; }
-  .slot { color: var(--muted); font-size: 0.85em; }
-  .chart { margin: 0.6rem 0 0.8rem; }
-  .chart-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.3rem 1.2rem; margin-bottom: 0.4rem; }
-  .hero b { display: block; font-size: 2.6rem; font-weight: 650; line-height: 1.1; }
-  .hero span { color: var(--muted); font-size: 0.8rem; }
-  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.8rem; }
-  .legend li { display: flex; align-items: center; gap: 0.35rem; }
-  .swatch { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 3px; }
-  [data-legend="endorser"] .swatch { background-color: var(--series-endorser); }
-  [data-legend="own"] .swatch { background-color: var(--series-own); }
-  #replay-plot { width: 100%; min-height: 4rem; }
-  #replay-plot svg { display: block; overflow: visible; }
-  #replay-plot text { fill: var(--muted); font-variant-numeric: tabular-nums; }
-  #replay-plot .row-label { fill: var(--fg); }
-  #replay-plot .grid { stroke: var(--grid); stroke-width: 1; }
-  #replay-plot .baseline { stroke: var(--axis); stroke-width: 1; }
-  #replay-plot .endorser, #replay-plot .announcement { fill: var(--series-endorser); }
-  #replay-plot .own { fill: var(--series-own); }
-  #replay-plot .certificate { fill: var(--series-certificate); }
-  #replay-plot .hit { fill: transparent; }
-  #replay-plot g[data-block]:hover .hit { fill: var(--line); opacity: 0.35; }
-  #replay-plot .grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow 0.4s ease-out; }
-  @keyframes grow { from { transform: scaleY(0); } }
-  @media (prefers-reduced-motion: reduce) { #replay-plot .grow { animation: none; } }
+
+  @media (max-width: 600px) {
+    html { font-size: 17px; }
+    .stage { padding: 0.8rem 0.7rem; border-radius: 12px; }
+    .stats b { font-size: 1.25rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #detail-plot *, #detail-plot g[data-block] { animation: none !important; transition: none !important; }
+  }
 </style>
 <script src="block-view.js"></script>
+<script src="chain-index.js"></script>
 </head>
-<body>
+<body data-endpoint="https://u5c.musashi.sundae.fi">
 <main>
   <header>
-    <h1>Leios testnet blocks, served by Dolos</h1>
-    <p class="endpoint">Read live from <code>https://u5c.musashi.sundae.fi</code> over utxorpc v1</p>
-    <p id="status">Connecting</p>
+    <h1>Leios on the Musashi testnet</h1>
+    <p class="endpoint">Read live from <code id="endpoint"></code> by utxorpc v1 <button class="small quiet" id="theme">Switch to dark</button></p>
   </header>
 
-  <section id="replay" data-from-height="23908" data-to-height="23967" data-speed="30" data-state="ready">
-    <h2>Replay of a busy stretch</h2>
-    <p class="note">Blocks from the chain's history, fetched from Dolos when you press Replay and played faster than they were produced.</p>
-    <p id="replay-range"></p>
-    <div class="controls">
-      <button id="replay-start">Replay</button>
-      <span class="speed" id="replay-speed"></span>
-      <span class="note" id="replay-status"></span>
+  <section id="scrub" class="stage" data-start-height="23908" data-window="60" data-speed="30" data-state="loading" data-position="">
+    <div class="headline">
+      <div class="hero"><b id="detail-total">0</b><span>transactions arrived through endorser blocks in these 60 blocks</span></div>
+      <ul class="stats">
+        <li><b id="stat-certified">0</b><span>endorser blocks certified</span></li>
+        <li><b id="stat-never">0</b><span>announced, never certified</span></li>
+        <li><b id="stat-minutes">0</b><span>minutes of chain time</span></li>
+      </ul>
     </div>
-    <figure id="replay-chart" class="chart">
-      <div class="chart-head">
-        <div class="hero"><b id="replay-endorser-total">0</b><span>transactions carried by endorser blocks</span></div>
-        <ul class="legend">
-          <li data-legend="endorser"><span class="swatch"></span>through the endorser block</li>
-          <li data-legend="own"><span class="swatch"></span>in the block itself</li>
-        </ul>
-      </div>
-      <div id="replay-plot"><p class="note">The chart fills in block by block as the replay plays.</p></div>
-      <figcaption class="note" id="replay-caption"></figcaption>
+    <p class="range" id="detail-range"></p>
+    <figure id="detail-chart">
+      <ul class="legend">
+        <li data-legend="endorser"><span class="swatch"></span>through the endorser block</li>
+        <li data-legend="own"><span class="swatch"></span>in the block itself</li>
+        <li data-legend="link"><span class="swatch"></span>certified by the next block</li>
+        <li data-legend="never"><span class="swatch"></span>announced, never certified</li>
+      </ul>
+      <div id="detail-plot"></div>
+      <p class="readout" id="detail-readout"></p>
+      <p id="detail-status" role="status"></p>
     </figure>
-    <div class="counts compact">
-      <div class="count"><b id="replay-certified">0</b><span>Leios certificates</span></div>
-      <div class="count"><b id="replay-blocks">0</b><span>blocks played</span></div>
-      <div class="count"><b id="replay-clock">&nbsp;</b><span>chain time, UTC</span></div>
-    </div>
-    <div class="rows">
-      <table>
-        <thead>
-          <tr><th>Height and slot</th><th>Transactions</th><th>From endorser blocks</th><th>Leios</th></tr>
-        </thead>
-        <tbody id="replay-feed"></tbody>
-      </table>
+    <div class="timeline">
+      <p class="timeline-title">The whole chain since 18 October: transactions from endorser blocks, one sample every 50 blocks. Drag to choose a stretch.</p>
+      <div class="strip">
+        <svg id="overview" aria-hidden="true"></svg>
+        <input type="range" id="scrub-position" min="1" max="146340" step="1" value="23908" aria-label="First block height shown">
+      </div>
+      <div class="dates" id="overview-dates"></div>
+      <div class="controls">
+        <button class="quiet" id="scrub-earlier">60 blocks earlier</button>
+        <button id="scrub-play">Play</button>
+        <button class="quiet" id="scrub-later">60 blocks later</button>
+        <button class="quiet" id="scrub-busy">Busiest stretch</button>
+      </div>
     </div>
   </section>
 
   <section>
     <h2>New blocks</h2>
+    <p id="status">Connecting</p>
     <div class="counts">
       <div class="count"><b id="count-blocks">0</b><span>blocks since this page opened</span></div>
       <div class="count"><b id="count-announced">0</b><span>announced an endorser block</span></div>
@@ -237,11 +295,60 @@
   import { createGrpcWebTransport } from "https://cdn.jsdelivr.net/npm/@connectrpc/connect-web@1.7.0/+esm";
 
   const view = window.blockView;
-  const client = createPromiseClient(
+  const endpoint = document.body.dataset.endpoint;
+  document.getElementById("endpoint").textContent = endpoint;
+  const rawClient = createPromiseClient(
     v1.syncConnect.SyncService,
-    createGrpcWebTransport({ baseUrl: "https://u5c.musashi.sundae.fi", useBinaryFormat: true }),
+    createGrpcWebTransport({ baseUrl: endpoint, useBinaryFormat: true }),
   );
   const shownRows = 40;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Every unary call to the endpoint waits in one queue: at most 4 starts a second and 3 in flight, under the endpoint's 10 a second.
+  const requestSpacingMs = 250;
+  const requestsInFlight = 3;
+  const queue = { waiting: [], inFlight: 0, lastStart: -Infinity, pausedUntil: 0, timer: null };
+
+  function pump() {
+    clearTimeout(queue.timer);
+    while (queue.waiting.length > 0 && queue.inFlight < requestsInFlight) {
+      const wait = Math.max(queue.lastStart + requestSpacingMs, queue.pausedUntil) - performance.now();
+      if (wait > 0) {
+        queue.timer = setTimeout(pump, wait);
+        return;
+      }
+      const item = queue.waiting.shift();
+      queue.inFlight += 1;
+      queue.lastStart = performance.now();
+      item.run().then(item.resolve, item.reject).finally(() => {
+        queue.inFlight -= 1;
+        pump();
+      });
+    }
+  }
+
+  function queued(run, key, first = false) {
+    return new Promise((resolve, reject) => {
+      const item = { run, resolve, reject, key };
+      if (first) queue.waiting.unshift(item);
+      else queue.waiting.push(item);
+      pump();
+    });
+  }
+
+  function dropQueued(keep) {
+    queue.waiting = queue.waiting.filter((item) => {
+      if (item.key === undefined || keep(item.key)) return true;
+      item.reject(Object.assign(new Error("no longer shown"), { dropped: true }));
+      return false;
+    });
+  }
+
+  const client = {
+    readTip: (request, options) => queued(() => rawClient.readTip(request, options)),
+    fetchBlock: (request, options) => queued(() => rawClient.fetchBlock(request, options)),
+    followTip: (request, options) => rawClient.followTip(request, options),
+  };
 
   function el(tag, props, ...children) {
     const node = document.createElement(tag);
@@ -254,10 +361,30 @@
     return node;
   }
 
+  function svgEl(tag, attrs, ...children) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    for (const child of children) node.append(child);
+    return node;
+  }
+
   const short = (hash) => hash.slice(0, 12);
   const number = (value) => BigInt(value).toLocaleString("en-US");
   const tag = (kind, text) => el("span", { class: `tag ${kind}` }, text);
   const plural = (count, word) => `${number(count)} ${word}${count === 1 ? "" : "s"}`;
+  const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  const day = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+  // Theme.
+  const themeButton = document.getElementById("theme");
+  const darkNow = () => document.documentElement.dataset.theme === "dark"
+    || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const showThemeButton = () => { themeButton.textContent = darkNow() ? "Switch to light" : "Switch to dark"; };
+  themeButton.addEventListener("click", () => {
+    document.documentElement.dataset.theme = darkNow() ? "light" : "dark";
+    showThemeButton();
+  });
+  showThemeButton();
 
   function ada(lovelace) {
     if (lovelace === null) return "amount not shown";
@@ -280,6 +407,14 @@
     if (summary.certificate === "inconsistent") return tag("warn", "header and body disagree");
     return "";
   }
+
+  // The chain tip, read once for the live feed and the scrubber's range.
+  async function readTipBlock() {
+    const tip = (await client.readTip({})).tip;
+    const block = await view.fetchBlock(client, { slot: tip.slot, hash: tip.hash }, undefined, ["cardano"]);
+    return { tip, height: Number(view.blockSummary(block).height) };
+  }
+  const tipRead = readTipBlock();
 
   // Live feed.
   const counts = { blocks: 0, announced: 0, certified: 0, endorserTxs: 0, ownTxs: 0 };
@@ -342,11 +477,9 @@
   }
 
   async function startPoint() {
-    const tip = (await client.readTip({})).tip;
+    const { tip, height } = await tipRead;
     openingSlot = tip.slot;
-    const tipBlock = await view.fetchBlock(client, { slot: tip.slot, hash: tip.hash });
-    const height = BigInt(view.blockSummary(tipBlock).height);
-    const earlier = await view.fetchBlock(client, { height: height > 6n ? height - 6n : 0n });
+    const earlier = await view.fetchBlock(client, { height: BigInt(height > 6 ? height - 6 : 0) }, undefined, ["cardano"]);
     return [headerRef(earlier)];
   }
 
@@ -374,7 +507,7 @@
       } catch (error) {
         setStatus(`Connection lost (${error.message}), reconnecting`);
       }
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await sleep(3000);
     }
   }
 
@@ -446,7 +579,7 @@
     const target = document.getElementById("subs");
     target.replaceChildren(el("p", { class: "note" }, `Loading the block at slot ${number(slot)}`));
     try {
-      const block = await view.fetchBlock(client, { slot: BigInt(slot) });
+      const block = await view.fetchBlock(client, { slot: BigInt(slot) }, undefined, ["cardano"]);
       const summary = view.blockSummary(block);
       const txs = view.subTransactions(block);
       const intro = el("p", {}, `Block ${short(summary.hash)} at slot ${number(summary.slot)} has ${plural(summary.txCount, "transaction")}, and ${txs.length} of them ${txs.length === 1 ? "carries" : "carry"} sub transactions.`);
@@ -462,117 +595,94 @@
     }
   }
 
-  // Replay.
-  const replay = document.getElementById("replay");
-  const replayFrom = Number(replay.dataset.fromHeight);
-  const replayTo = Number(replay.dataset.toHeight);
-  const replaySpeed = Number(replay.dataset.speed);
-  const replayButton = document.getElementById("replay-start");
-  const historyBlocks = new Map();
+  // Scrubber: the detail view shows the blocks at the scrub position, fetched live and kept for the page's lifetime.
+  const section = document.getElementById("scrub");
+  const input = document.getElementById("scrub-position");
+  const plot = document.getElementById("detail-plot");
+  const windowSize = Number(section.dataset.window);
+  const startHeight = Number(section.dataset.startHeight);
+  const speed = Number(section.dataset.speed);
+  const index = window.chainIndex;
+  const indexEnd = (index.endorserTxs.length - 1) * index.step;
+  const indexPeak = Math.max(...index.endorserTxs);
+  const blocks = new Map();
+  const scrub = { position: null, settleTimer: null, playing: false, focus: null, tipHeight: null, readyWaiters: [] };
 
-  const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  const windowHeights = (position) => Array.from({ length: windowSize }, (_, offset) => position + offset);
+  const neededHeights = (position) => [position - 1, ...windowHeights(position), position + windowSize];
+  const maxPosition = () => Math.max(1, (scrub.tipHeight ?? indexEnd) - windowSize);
+  const clampPosition = (position) => Math.min(maxPosition(), Math.max(1, Math.round(position)));
+  const isSlowDown = (error) => error?.code === 14 || error?.code === 8;
 
-  function setReplayState(state, text) {
-    replay.dataset.state = state;
-    const status = document.getElementById("replay-status");
-    status.textContent = text;
-    status.className = state === "failed" ? "error" : "note";
-  }
-
-  async function fetchHistoryBlock(height) {
+  async function loadBlock(height) {
     for (let attempt = 1; ; attempt++) {
       try {
-        const block = await view.fetchBlock(client, { height: BigInt(height) }, { timeoutMs: 60000 });
-        return { summary: view.blockSummary(block), time: Number(block.chain.value.timestamp) };
+        const block = await queued(() => view.fetchBlock(rawClient, { height: BigInt(height) }, { timeoutMs: 30000 }, ["cardano"]), height, attempt > 1);
+        const summary = view.blockSummary(block);
+        if (summary.height !== String(height)) throw new Error(`asked for height ${height} and got ${summary.height}`);
+        return { state: "done", summary, time: Number(block.chain.value.timestamp) };
       } catch (error) {
-        if (attempt === 4) throw new Error(`block ${number(height)}: ${error.message}`);
-        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
-      }
-    }
-  }
-
-  function historyBlock(height) {
-    if (!historyBlocks.has(height)) {
-      historyBlocks.set(height, fetchHistoryBlock(height).catch((error) => {
-        historyBlocks.delete(height);
-        throw error;
-      }));
-    }
-    return historyBlocks.get(height);
-  }
-
-  function rangeText(first, last) {
-    return `Heights ${number(first.summary.height)} to ${number(last.summary.height)}, slots ${number(first.summary.slot)} to ${number(last.summary.slot)}, produced ${utc(first.time)} to ${utc(last.time).slice(11)} UTC`;
-  }
-
-  async function describeRange() {
-    const range = document.getElementById("replay-range");
-    range.textContent = `Heights ${number(replayFrom)} to ${number(replayTo)}`;
-    document.getElementById("replay-speed").textContent = `${replaySpeed}x`;
-    try {
-      range.textContent = rangeText(await historyBlock(replayFrom), await historyBlock(replayTo));
-    } catch (error) {
-      range.textContent = `Heights ${number(replayFrom)} to ${number(replayTo)} (could not read their slots: ${error.message})`;
-    }
-  }
-
-  async function fetchHistory() {
-    const heights = Array.from({ length: replayTo - replayFrom + 1 }, (_, index) => replayFrom + index);
-    const blocks = new Array(heights.length);
-    let next = 0;
-    let fetched = 0;
-    setReplayState("loading", `Fetching ${heights.length} blocks from Dolos`);
-    async function fetcher() {
-      while (next < heights.length) {
-        const index = next++;
-        try {
-          blocks[index] = await historyBlock(heights[index]);
-          if (blocks[index].summary.height !== String(heights[index])) {
-            throw new Error(`asked for height ${heights[index]} and got ${blocks[index].summary.height}`);
-          }
-        } catch (error) {
-          next = heights.length;
-          throw error;
+        if (error.dropped) throw error;
+        if (error.code === 5) return { state: "absent" };
+        const slowed = isSlowDown(error);
+        if (slowed) {
+          queue.pausedUntil = performance.now() + 3000;
+          scheduleRender();
+          setTimeout(scheduleRender, 3100);
         }
-        fetched += 1;
-        setReplayState("loading", `Fetched ${fetched} of ${heights.length} blocks from Dolos`);
+        if (attempt === 4) throw new Error(`block ${number(height)}: ${slowed ? "Dolos kept asking this page to slow down" : error.rawMessage ?? error.message}`);
+        if (!slowed) await sleep(1000 * attempt);
       }
     }
-    await Promise.all([fetcher(), fetcher(), fetcher()]);
-    return blocks;
   }
 
-  function showReplayTotals(totals) {
-    document.getElementById("replay-endorser-total").textContent = number(totals.endorserTxs);
-    document.getElementById("replay-certified").textContent = number(totals.certified);
-    document.getElementById("replay-blocks").textContent = number(totals.blocks);
-  }
-
-  function addReplayRow(summary, totals) {
-    totals.blocks += 1;
-    if (summary.certificate === "certifies") totals.certified += 1;
-    if (summary.origin) totals.endorserTxs += summary.origin.endorser;
-    const row = el("tr", {},
-      el("td", {}, el("span", { "data-field": "height" }, number(summary.height)), el("br"),
-        el("span", { class: "slot", "data-field": "slot" }, number(summary.slot))),
-      el("td", { "data-field": "txs" }, number(summary.txCount)),
-      el("td", { "data-field": "endorser-txs" }, summary.origin ? number(summary.origin.endorser) : tag("warn", "certificate fields disagree")),
-      el("td", {},
-        el("div", { "data-field": "announcement" }, summary.announcement ? tag("endorser", "announced") : ""),
-        el("div", { "data-field": "certificate" }, certificateCell(summary))),
+  function requestBlock(height) {
+    const known = blocks.get(height);
+    if (known && known.state !== "failed") return;
+    blocks.set(height, { state: "waiting" });
+    loadBlock(height).then(
+      (entry) => { blocks.set(height, entry); blockArrived(height); },
+      (error) => {
+        if (error.dropped) blocks.delete(height);
+        else {
+          blocks.set(height, { state: "failed", error: error.message });
+          dropQueued(() => false);
+        }
+        blockArrived(height);
+      },
     );
-    document.getElementById("replay-feed").prepend(row);
   }
 
-  // Replay chart.
-  const plot = document.getElementById("replay-plot");
-  const chart = { blocks: [], shown: 0, width: 0, layout: null, bars: null };
+  function blockArrived(height) {
+    if (scrub.position !== null && height >= scrub.position - 1 && height <= scrub.position + windowSize) scheduleRender();
+  }
 
-  function svgEl(tag, attrs, ...children) {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-    for (const child of children) node.append(child);
-    return node;
+  let renderFrame = null;
+  function scheduleRender() {
+    if (renderFrame === null) renderFrame = requestAnimationFrame(() => { renderFrame = null; render(); });
+  }
+
+  function settle(position) {
+    clearTimeout(scrub.settleTimer);
+    position = clampPosition(position);
+    scrub.position = position;
+    scrub.focus = null;
+    input.value = String(position);
+    input.setAttribute("aria-valuetext", `Heights ${number(position)} to ${number(position + windowSize - 1)}`);
+    section.dataset.position = String(position);
+    plot.classList.remove("stale");
+    const needed = new Set(neededHeights(position));
+    dropQueued((height) => needed.has(height));
+    for (const height of needed) requestBlock(height);
+    render();
+  }
+
+  function certifiedState(height) {
+    const next = blocks.get(height + 1);
+    if (!next) return "unknown";
+    if (next.state === "absent") return "waiting";
+    if (next.state !== "done") return "unknown";
+    return next.summary.certificate === "certifies" ? "yes" : "never";
   }
 
   function tickStep(peak) {
@@ -591,60 +701,70 @@
     return `M ${x} ${y + height} V ${y + r} Q ${x} ${y} ${x + r} ${y} H ${x + width - r} Q ${x + width} ${y} ${x + width} ${y + r} V ${y + height} Z`;
   }
 
-  const barCentre = (layout, index) => layout.left + index * layout.slot + layout.slot / 2;
+  const detail = { key: null, layout: null, blocksLayer: null, linkLayer: null, capLabel: null, groups: new Map(), links: new Map() };
 
-  function drawChartFrame() {
-    const blocks = chart.blocks;
-    const width = plot.clientWidth;
+  function detailLayout(width, peak) {
     const small = width < 600;
-    const font = small ? 12 : 15;
-    const peak = Math.max(1, ...blocks.map((block) => block.summary.txCount));
-    const step = tickStep(peak);
-    const top = Math.ceil(peak / step) * step;
-    const left = Math.ceil(number(top).length * font * 0.62) + 8;
-    const slot = (width - left) / blocks.length;
-    const padTop = font;
-    const baseline = padTop + (small ? 170 : 300);
-    const markHeight = 8;
-    const firstLabel = baseline + 10 + font;
-    const firstRow = firstLabel + 5;
-    const secondLabel = firstRow + markHeight + 10 + font;
-    const secondRow = secondLabel + 5;
-    const timeLabel = secondRow + markHeight + 8 + font;
-    const layout = {
-      left, slot, padTop, baseline, markHeight,
-      barWidth: Math.max(1, Math.min(24, slot - 2)),
+    const font = small ? 11 : 14;
+    const step = tickStep(Math.max(peak, 1));
+    const top = Math.ceil(Math.max(peak, 1) / step) * step;
+    const left = Math.ceil(number(top).length * font * 0.62) + 10;
+    const slot = (width - left) / (windowSize + 1);
+    const padTop = font * 2;
+    const baseline = padTop + (small ? 170 : 240);
+    const barWidth = Math.max(1, Math.min(24, slot - 2));
+    const markWidth = Math.max(barWidth, Math.min(slot - 1, 8));
+    const markHeight = Math.min(8, Math.max(4, markWidth));
+    const announceLabel = baseline + 8 + font;
+    const announceRow = announceLabel + 6;
+    const certificateRow = announceRow + markHeight + (small ? 22 : 30);
+    const certificateLabel = certificateRow + markHeight + 6 + font;
+    const tickY = certificateLabel + 8 + font;
+    return {
+      width, small, font, step, top, left, slot, padTop, baseline, barWidth, markWidth, markHeight,
       perTx: (baseline - padTop) / top,
-      rows: [firstRow, secondRow],
-      bottom: secondRow + markHeight,
+      rows: [announceRow, certificateRow],
+      labels: [announceLabel, certificateLabel],
+      tickY, tickEvery: small ? 20 : 10,
+      bottom: certificateRow + markHeight,
+      height: tickY + 4,
     };
-    const root = svgEl("svg", { width, height: timeLabel + 4, "font-size": font, role: "img", "aria-label": "Transactions in each block, in the block itself and through its endorser block" });
+  }
+
+  function drawFrame(layout) {
+    const { width, font, step, top, left, baseline, perTx, labels, height } = layout;
+    const root = svgEl("svg", { width, height, "font-size": font, role: "img", "aria-label": "Transactions in each block shown, with each announcement linked to the next block that certified it" });
     for (let value = 0; value <= top; value += step) {
-      const y = baseline - value * layout.perTx;
+      const y = baseline - value * perTx;
       if (value > 0) root.append(svgEl("line", { class: "grid", x1: left, x2: width, y1: y, y2: y }));
       root.append(svgEl("text", { x: left - 6, y: y + font * 0.35, "text-anchor": "end" }, number(value)));
     }
     root.append(svgEl("line", { class: "baseline", "data-role": "baseline", x1: left, x2: width, y1: baseline, y2: baseline }));
-    root.append(svgEl("text", { class: "row-label", x: left, y: firstLabel }, "Announces an endorser block"));
-    root.append(svgEl("text", { class: "row-label", x: left, y: secondLabel }, "Carries a Leios certificate"));
-    const labels = Math.min(small ? 4 : 7, blocks.length);
-    for (let k = 0; k < labels; k++) {
-      const index = labels === 1 ? 0 : Math.round((k * (blocks.length - 1)) / (labels - 1));
-      const anchor = k === 0 ? "start" : k === labels - 1 ? "end" : "middle";
-      root.append(svgEl("text", { "data-tick": "", "data-height": blocks[index].summary.height, x: barCentre(layout, index), y: timeLabel, "text-anchor": anchor },
-        utc(blocks[index].time).slice(11, 16)));
-    }
-    chart.bars = svgEl("g", {});
-    root.append(chart.bars);
+    root.append(svgEl("text", { class: "row-label", x: left, y: labels[0] }, "Announces an endorser block"));
+    root.append(svgEl("text", { class: "row-label", x: left, y: labels[1] }, "Carries the certificate"));
+    detail.linkLayer = svgEl("g", {});
+    detail.blocksLayer = svgEl("g", {});
+    detail.capLabel = svgEl("text", { class: "cap-label", "text-anchor": "middle", x: 0, y: 0, "font-size": font + 1 });
+    root.append(detail.linkLayer, detail.blocksLayer, detail.capLabel);
     plot.replaceChildren(root);
-    chart.layout = layout;
-    chart.width = width;
+    detail.groups.clear();
+    detail.links.clear();
   }
 
-  function addChartBar(index, animate) {
-    const { summary, time } = chart.blocks[index];
-    const { left, slot, barWidth, baseline, perTx, rows, markHeight, padTop, bottom } = chart.layout;
-    const x = left + index * slot + (slot - barWidth) / 2;
+  function blockContent(group, height, entry, layout, animate) {
+    const { slot, barWidth, markWidth, baseline, perTx, rows, markHeight, padTop, bottom, tickY } = layout;
+    const x = (slot - barWidth) / 2;
+    group.replaceChildren(svgEl("rect", { class: "hit", x: 0, y: padTop, width: slot, height: bottom - padTop }));
+    if (!entry || entry.state === "waiting") {
+      group.append(svgEl("rect", { class: "skeleton", x, y: baseline - 6, width: barWidth, height: 6, rx: Math.min(2, barWidth / 2) }));
+      return;
+    }
+    if (entry.state === "failed") {
+      group.append(svgEl("text", { x: slot / 2, y: baseline - 4, "text-anchor": "middle" }, "×"), svgEl("title", {}, `Block ${number(height)} could not be loaded`));
+      return;
+    }
+    if (entry.state === "absent") return;
+    const { summary, time } = entry;
     const own = summary.origin ? summary.origin.own : null;
     const endorser = summary.origin ? summary.origin.endorser : null;
     const ownHeight = (own ?? 0) * perTx;
@@ -654,75 +774,304 @@
     const description = summary.origin
       ? `${number(endorser)} through the endorser block, ${number(own)} in the block itself`
       : "header and body disagree about the certificate";
-    const group = svgEl("g", { "data-block": "", "data-height": summary.height },
+    group.append(
       svgEl("title", {}, `Block ${number(summary.height)} at ${utc(time).slice(11)} UTC: ${description}`),
-      svgEl("rect", { class: "hit", x: left + index * slot, y: padTop, width: slot, height: bottom - padTop }),
       svgEl("g", animate ? { class: "grow" } : {},
         svgEl("path", { class: "own", "data-series": "own", "data-count": own ?? "unknown", d: ownBar(x, baseline - ownHeight, barWidth, ownHeight) }),
-        svgEl("path", { class: "endorser", "data-series": "endorser", "data-count": endorser ?? "unknown", d: roundedBar(x, endorserBottom - endorserHeight, barWidth, endorserHeight) })));
-    const marker = (kind, y) => svgEl("rect", { class: kind, "data-marker": kind, "data-height": summary.height, x, y, width: barWidth, height: markHeight, rx: Math.min(2, barWidth / 2) });
-    if (summary.announcement) group.append(marker("announcement", rows[0]));
-    if (summary.certificate === "certifies") group.append(marker("certificate", rows[1]));
-    chart.bars.append(group);
+        svgEl("path", { class: "endorser", "data-series": "endorser", "data-count": endorser ?? "unknown", d: roundedBar(x, endorserBottom - endorserHeight, barWidth, endorserHeight) })),
+    );
+    const mark = (kind, y, extra) => svgEl("rect", { class: kind, "data-marker": kind.split(" ")[0], "data-height": summary.height, x: (slot - markWidth) / 2, y, width: markWidth, height: markHeight, rx: 1, ...extra });
+    if (summary.announcement) {
+      const certified = certifiedState(height);
+      const kind = certified === "never" ? "announcement never" : certified === "waiting" ? "announcement waiting" : "announcement";
+      group.append(mark(kind, rows[0], { "data-certified": certified }));
+    }
+    if (summary.certificate === "certifies") group.append(mark("certificate", rows[1]));
+    if (height % layout.tickEvery === 0) {
+      group.append(svgEl("text", { "data-tick": "", "data-height": summary.height, x: slot / 2, y: tickY, "text-anchor": "middle" }, utc(time).slice(11, 16)));
+    }
   }
 
-  function startChart(blocks) {
-    chart.blocks = blocks;
-    chart.shown = 0;
-    drawChartFrame();
-    const day = new Date(blocks[0].time).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-    document.getElementById("replay-caption").textContent = `Each bar is one block, oldest on the left, labelled with its time in UTC on ${day}.`;
+  const centreX = (layout, position, height) => layout.left + (height - position) * layout.slot + layout.slot / 2;
+
+  function drawLinks(position, layout) {
+    const wanted = new Map();
+    for (let height = position - 1; height < position + windowSize; height++) {
+      const entry = blocks.get(height);
+      const next = blocks.get(height + 1);
+      if (entry?.state !== "done" || next?.state !== "done") continue;
+      if (!entry.summary.announcement || next.summary.certificate !== "certifies") continue;
+      wanted.set(height, next.summary.origin.endorser);
+    }
+    for (const [height, path] of detail.links) {
+      if (!wanted.has(height)) {
+        path.remove();
+        detail.links.delete(height);
+      }
+    }
+    const y1 = layout.rows[0] + layout.markHeight;
+    const y2 = layout.rows[1];
+    const middle = (y1 + y2) / 2;
+    for (const [height, endorserTxs] of wanted) {
+      const x1 = centreX(layout, position, height);
+      const x2 = centreX(layout, position, height + 1);
+      const d = `M ${x1} ${y1} C ${x1} ${middle} ${x2} ${middle} ${x2} ${y2}`;
+      let path = detail.links.get(height);
+      if (!path) {
+        path = svgEl("path", { class: "link appear", "data-link": "", "data-from": height, "data-to": height + 1 });
+        path.append(svgEl("title", {}, `Block ${number(height + 1)} carried the certificate for the endorser block that block ${number(height)} announced, and its ${number(endorserTxs)} transactions`));
+        detail.linkLayer.append(path);
+        detail.links.set(height, path);
+      }
+      path.dataset.count = String(endorserTxs);
+      path.setAttribute("d", d);
+      path.style.d = `path("${d}")`;
+    }
   }
 
+  function drawDetail(position) {
+    const width = plot.clientWidth;
+    const shownPeak = Math.max(0, ...windowHeights(position).map((height) => blocks.get(height)).filter((entry) => entry?.state === "done").map((entry) => entry.summary.txCount));
+    const layout = detailLayout(width, Math.max(indexPeak, shownPeak));
+    const key = `${width}:${layout.top}`;
+    if (key !== detail.key) {
+      drawFrame(layout);
+      detail.key = key;
+    }
+    detail.layout = layout;
+    const inView = new Set(windowHeights(position));
+    for (const [height, group] of detail.groups) {
+      if (!inView.has(height)) {
+        group.remove();
+        detail.groups.delete(height);
+      }
+    }
+    for (const [offset, height] of windowHeights(position).entries()) {
+      const entry = blocks.get(height);
+      const version = `${entry?.state ?? "missing"}:${entry?.summary?.announcement ? certifiedState(height) : ""}`;
+      let group = detail.groups.get(height);
+      const fresh = !group;
+      if (fresh) {
+        group = svgEl("g", { "data-block": "", "data-height": height, class: "appear" });
+        group.addEventListener("pointerenter", () => focusOn(height));
+        group.addEventListener("pointerleave", () => focusOn(null));
+        detail.groups.set(height, group);
+      }
+      if (group.dataset.version !== version) {
+        blockContent(group, height, entry, layout, group.dataset.version?.startsWith("waiting") ?? false);
+        group.dataset.version = version;
+      }
+      group.style.transform = `translate(${layout.left + offset * layout.slot}px, 0px)`;
+      const tick = group.querySelector("[data-tick]");
+      if (tick) {
+        const anchor = offset < 2 ? "start" : offset > windowSize - 3 ? "end" : "middle";
+        tick.setAttribute("text-anchor", anchor);
+        tick.setAttribute("x", anchor === "start" ? 0 : anchor === "end" ? layout.slot : layout.slot / 2);
+      }
+      if (fresh) detail.blocksLayer.append(group);
+    }
+    drawLinks(position, layout);
+  }
+
+  function biggestLink(position) {
+    let best = null;
+    for (const height of windowHeights(position)) {
+      const entry = blocks.get(height);
+      const parent = blocks.get(height - 1);
+      if (entry?.state !== "done" || parent?.state !== "done") continue;
+      if (entry.summary.certificate !== "certifies" || !parent.summary.announcement) continue;
+      if (!best || entry.summary.origin.endorser > blocks.get(best).summary.origin.endorser) best = height;
+    }
+    return best;
+  }
+
+  function focusOn(height) {
+    scrub.focus = height;
+    drawFocus();
+  }
+
+  function drawFocus() {
+    const position = scrub.position;
+    const layout = detail.layout;
+    const readout = document.getElementById("detail-readout");
+    if (position === null || !layout) return;
+    const focus = scrub.focus ?? biggestLink(position);
+    const entry = focus === null ? null : blocks.get(focus);
+    const parent = focus === null ? null : blocks.get(focus - 1);
+    const certifiedLink = entry?.state === "done" && entry.summary.certificate === "certifies" && parent?.state === "done" && parent.summary.announcement;
+    for (const [height, path] of detail.links) path.classList.toggle("dim", certifiedLink && height + 1 !== focus);
+    if (certifiedLink) {
+      const endorser = entry.summary.origin.endorser;
+      const x = centreX(layout, position, focus);
+      const y = layout.baseline - endorser * layout.perTx - 8;
+      const offset = focus - position;
+      detail.capLabel.setAttribute("text-anchor", offset < 3 ? "start" : offset > windowSize - 4 ? "end" : "middle");
+      detail.capLabel.style.transform = `translate(${offset < 3 ? x - layout.slot / 2 : offset > windowSize - 4 ? x + layout.slot / 2 : x}px, ${y}px)`;
+      detail.capLabel.textContent = number(endorser);
+      readout.textContent = `Block ${number(focus)} carried the certificate for the endorser block that block ${number(focus - 1)} announced, and with it ${plural(endorser, "transaction")}.`;
+      return;
+    }
+    detail.capLabel.textContent = "";
+    if (entry?.state !== "done") {
+      readout.textContent = "";
+      return;
+    }
+    const certified = entry.summary.announcement ? certifiedState(focus) : null;
+    const own = entry.summary.origin ? `${plural(entry.summary.origin.own, "transaction")} of its own` : "certificate fields that disagree";
+    readout.textContent = certified === "never"
+      ? `Block ${number(focus)} announced an endorser block that was never certified: block ${number(focus + 1)} carried no certificate. It holds ${own}.`
+      : `Block ${number(focus)} holds ${own}${entry.summary.announcement ? " and announced an endorser block" : ""}.`;
+  }
+
+  function showSummary(position) {
+    const shown = windowHeights(position).map((height) => blocks.get(height));
+    const done = shown.filter((entry) => entry?.state === "done");
+    document.getElementById("detail-total").textContent = number(done.reduce((sum, entry) => sum + (entry.summary.origin ? entry.summary.origin.endorser : 0), 0));
+    document.getElementById("stat-certified").textContent = number(done.filter((entry) => entry.summary.certificate === "certifies").length);
+    document.getElementById("stat-never").textContent = number(windowHeights(position).filter((height) => blocks.get(height)?.summary?.announcement && certifiedState(height) === "never").length);
+    const first = shown[0];
+    const last = shown[shown.length - 1];
+    const range = `Heights ${number(position)} to ${number(position + windowSize - 1)}`;
+    if (first?.state === "done" && last?.state === "done") {
+      document.getElementById("stat-minutes").textContent = number(Math.round((last.time - first.time) / 60000));
+      const dates = day(first.time) === day(last.time) ? day(first.time) : `${day(first.time)} to ${day(last.time)}`;
+      document.getElementById("detail-range").textContent = `${range}, ${dates}, ${utc(first.time).slice(11, 16)} to ${utc(last.time).slice(11, 16)} UTC. A line joins each announcement to the next block, which carries its certificate (CIP-164).`;
+    } else {
+      document.getElementById("detail-range").textContent = range;
+    }
+  }
+
+  function render() {
+    const position = scrub.position;
+    if (position === null) return;
+    const needed = neededHeights(position).map((height) => blocks.get(height));
+    const failed = needed.find((entry) => entry?.state === "failed");
+    const loaded = needed.filter((entry) => entry && entry.state !== "waiting").length;
+    const state = failed ? "failed" : loaded === needed.length ? "ready" : "loading";
+    drawDetail(position);
+    showSummary(position);
+    drawFocus();
+    drawOverviewWindow();
+    const status = document.getElementById("detail-status");
+    status.className = state === "failed" ? "error" : "";
+    if (state === "failed") {
+      status.replaceChildren(`Could not load ${failed.error}`, el("button", { class: "small", onclick: () => settle(scrub.position) }, "Try again"));
+    } else if (performance.now() < queue.pausedUntil) {
+      status.textContent = "Dolos asked this page to slow down, trying again in a few seconds";
+    } else if (state === "loading") {
+      status.textContent = `Fetching blocks from Dolos, ${loaded} of ${needed.length}`;
+    } else {
+      status.textContent = `${needed.length} blocks read live from Dolos`;
+    }
+    section.dataset.state = state;
+    if (state !== "loading") for (const resolve of scrub.readyWaiters.splice(0)) resolve();
+  }
+
+  const nextReady = () => (section.dataset.state === "loading" ? new Promise((resolve) => scrub.readyWaiters.push(resolve)) : Promise.resolve());
+
+  // Overview strip, drawn from the saved index in chain-index.js, positioned like the range control's thumb.
+  const overview = document.getElementById("overview");
+  const thumbWidth = 12;
+  const stripX = (height, width) => thumbWidth / 2 + ((height - 1) / Math.max(1, maxPosition() - 1)) * (width - thumbWidth);
+
+  function drawOverview() {
+    const width = overview.parentElement.clientWidth;
+    const height = 64;
+    overview.setAttribute("width", width);
+    overview.setAttribute("height", height);
+    const columnWidth = 3;
+    const columns = [];
+    let peak = 1;
+    for (let x = thumbWidth / 2; x < width - thumbWidth / 2; x += columnWidth) {
+      const from = 1 + ((x - thumbWidth / 2) / (width - thumbWidth)) * (maxPosition() - 1);
+      const to = 1 + ((x + columnWidth - thumbWidth / 2) / (width - thumbWidth)) * (maxPosition() - 1);
+      let sum = 0;
+      let samples = 0;
+      for (let k = Math.ceil(from / index.step); k * index.step < to && k < index.endorserTxs.length; k++) {
+        sum += index.endorserTxs[k];
+        samples += 1;
+      }
+      const mean = samples > 0 ? sum / samples : 0;
+      columns.push([x, mean]);
+      peak = Math.max(peak, mean);
+    }
+    const d = columns.filter(([, mean]) => mean > 0).map(([x, mean]) => {
+      const h = Math.max(1, (mean / peak) * (height - 6));
+      return `M ${x} ${height - 1} V ${height - 1 - h} H ${x + columnWidth - 1} V ${height - 1} Z`;
+    }).join(" ");
+    overview.replaceChildren(
+      svgEl("line", { class: "strip-base", x1: 0, x2: width, y1: height - 0.5, y2: height - 0.5 }),
+      svgEl("path", { class: "activity", d }),
+    );
+    const dates = document.getElementById("overview-dates");
+    const marks = width < 600 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+    dates.replaceChildren(...marks.map((fraction) => {
+      const sample = Math.round(fraction * (index.seconds.length - 1));
+      const x = stripX(sample * index.step, width);
+      const label = new Date(index.startMs + index.seconds[sample] * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+      const style = fraction === 0 ? `left: 0` : fraction === 1 ? `right: ${Math.max(0, width - x - thumbWidth / 2)}px` : `left: ${x}px; transform: translateX(-50%)`;
+      return el("span", { style }, label);
+    }));
+  }
+
+  function drawOverviewWindow() {
+    input.max = String(maxPosition());
+  }
+
+  function stopPlay() {
+    scrub.playing = false;
+    document.getElementById("scrub-play").textContent = "Play";
+  }
+
+  async function play() {
+    scrub.playing = true;
+    document.getElementById("scrub-play").textContent = "Pause";
+    while (scrub.playing) {
+      await nextReady();
+      if (!scrub.playing) break;
+      const last = blocks.get(scrub.position + windowSize - 1);
+      const next = blocks.get(scrub.position + windowSize);
+      if (section.dataset.state !== "ready" || next?.state !== "done" || last?.state !== "done" || scrub.position >= maxPosition()) break;
+      await sleep(Math.min(3000, Math.max(400, (next.time - last.time) / speed)));
+      if (!scrub.playing) break;
+      settle(scrub.position + 1);
+    }
+    stopPlay();
+  }
+
+  input.addEventListener("input", () => {
+    if (scrub.playing) stopPlay();
+    const pending = clampPosition(Number(input.value));
+    clearTimeout(scrub.settleTimer);
+    section.dataset.state = "moving";
+    plot.classList.add("stale");
+    document.getElementById("detail-range").textContent = `Heights ${number(pending)} to ${number(pending + windowSize - 1)}`;
+    document.getElementById("detail-status").textContent = "Release to load these blocks";
+    scrub.settleTimer = setTimeout(() => settle(pending), 350);
+  });
+  input.addEventListener("change", () => settle(Number(input.value)));
+  document.getElementById("scrub-earlier").addEventListener("click", () => { stopPlay(); settle(scrub.position - windowSize); });
+  document.getElementById("scrub-later").addEventListener("click", () => { stopPlay(); settle(scrub.position + windowSize); });
+  document.getElementById("scrub-busy").addEventListener("click", () => { stopPlay(); settle(startHeight); });
+  document.getElementById("scrub-play").addEventListener("click", () => { if (scrub.playing) stopPlay(); else play(); });
+
+  let observedWidth = null;
   new ResizeObserver(() => {
-    if (chart.blocks.length === 0 || plot.clientWidth === chart.width) return;
-    drawChartFrame();
-    for (let index = 0; index < chart.shown; index++) addChartBar(index, false);
+    if (plot.clientWidth === observedWidth) return;
+    observedWidth = plot.clientWidth;
+    drawOverview();
+    if (scrub.position !== null) render();
   }).observe(plot);
 
-  function playHistory(blocks) {
-    document.getElementById("replay-feed").replaceChildren();
-    const totals = { blocks: 0, certified: 0, endorserTxs: 0 };
-    showReplayTotals(totals);
-    startChart(blocks);
-    replay.querySelector(".controls").scrollIntoView({ block: "start", behavior: "smooth" });
-    const start = performance.now();
-    const first = blocks[0].time;
-    const last = blocks[blocks.length - 1].time;
-    let index = 0;
-    setReplayState("playing", `Playing ${blocks.length} blocks`);
-    return new Promise((resolve) => {
-      function tick() {
-        const chainTime = Math.min(last, first + (performance.now() - start) * replaySpeed);
-        while (index < blocks.length && blocks[index].time <= chainTime) {
-          addReplayRow(blocks[index].summary, totals);
-          addChartBar(index, true);
-          index += 1;
-          chart.shown = index;
-        }
-        showReplayTotals(totals);
-        document.getElementById("replay-clock").textContent = utc(chainTime).slice(11);
-        if (index < blocks.length) setTimeout(tick, 100);
-        else resolve();
-      }
-      tick();
-    });
-  }
+  tipRead.then(({ height }) => {
+    scrub.tipHeight = height;
+    input.max = String(maxPosition());
+    input.value = String(scrub.position ?? startHeight);
+    drawOverview();
+  }, () => {});
 
-  replayButton.addEventListener("click", async () => {
-    replayButton.disabled = true;
-    try {
-      const blocks = await fetchHistory();
-      await playHistory(blocks);
-      setReplayState("finished", `Played ${blocks.length} blocks, ${Math.round((blocks[blocks.length - 1].time - blocks[0].time) / 60000)} minutes of chain time`);
-      replayButton.textContent = "Replay again";
-    } catch (error) {
-      setReplayState("failed", `Could not fetch the history from the endpoint (${error.message}). Press Replay to try again.`);
-    }
-    replayButton.disabled = false;
-  });
-
-  describeRange();
+  drawOverview();
+  settle(startHeight);
   document.getElementById("load-demo").addEventListener("click", () => loadPair({ slot: 205422n }));
   for (const button of document.querySelectorAll("button[data-slot]")) {
     button.addEventListener("click", () => loadSubs(button.dataset.slot));

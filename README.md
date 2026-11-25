@@ -4,7 +4,9 @@ A static page that shows the Leios testnet (Musashi) as the public Dolos endpoin
 
 Open `index.html` in a browser. It loads its packages from jsDelivr and reads the endpoint directly.
 
-The Replay button fetches the blocks between the heights in the `data-from-height` and `data-to-height` attributes of the replay section, then plays them at the `data-speed` multiple of the time they took to produce. A chart above the table adds one bar per block as it plays, split into the transactions in the block itself and those arriving through its endorser block, with a row each for announcements and certificates.
+The scrubber shows `data-window` blocks from the height under its slider, starting at `data-start-height`, each fetched live and split into the transactions in the block itself and those arriving through its endorser block. A line joins each announcement to the next block when that block carries a certificate, which is the block that certifies it under CIP-164. Play advances one block at a time at the `data-speed` multiple of the chain's own pace. Every call to the endpoint waits in one queue that starts at most four a second.
+
+The strip under the slider is drawn from `chain-index.js`, a saved sample of every 50th block, not from live calls. `bash chain-index.sh <chain-table.jsonl> <chain-sample.jsonl> > chain-index.js` writes it from grpcurl tables of the chain.
 
 ## Check
 

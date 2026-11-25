@@ -139,9 +139,9 @@
       }));
   }
 
-  /** Fetches one block by a slot, hash or height reference and refuses a reply without one. */
-  async function fetchBlock(client, ref, options) {
-    const reply = await client.fetchBlock({ ref }, options);
+  /** Fetches one block by a slot, hash or height reference, keeping only the named top level fields when given, and refuses a reply without one. */
+  async function fetchBlock(client, ref, options, paths) {
+    const reply = await client.fetchBlock(paths ? { ref, fieldMask: { paths } } : { ref }, options);
     if (!reply.block) throw new Error("the endpoint replied with no block");
     return reply.block;
   }
