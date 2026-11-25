@@ -91,7 +91,7 @@
     border: 0; border-radius: 8px; padding: 0.35rem 0.8rem; margin: 0 0.4rem 0.4rem 0;
   }
   button.small { font-size: 0.8rem; padding: 0.15rem 0.6rem; margin: 0; }
-  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 0.8rem; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 0.8rem; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem 1rem; min-width: 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.8rem; margin: 0; }
   dt { color: var(--muted); }
@@ -100,6 +100,18 @@
   .note { color: var(--muted); font-size: 0.85rem; }
   .error { color: var(--warn-fg); background: var(--warn-bg); padding: 0.4rem 0.6rem; border-radius: 6px; }
   .tx { margin-bottom: 1rem; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0; }
+  .controls button { margin: 0; }
+  .speed { font-weight: 700; font-size: 1.1rem; }
+  .counts.compact { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .count.headline { border-color: var(--endorser-fg); }
+  .rows { max-height: 70vh; overflow: auto; }
+  #replay table { font-size: 0.75rem; }
+  #replay th { font-size: 0.6rem; }
+  #replay th, #replay td { padding: 0.3rem 0.25rem; }
+  #replay td .tag { font-size: 0.7rem; margin-bottom: 0.15rem; }
+  .slot { color: var(--muted); font-size: 0.85em; }
 </style>
 <script src="block-view.js"></script>
 </head>
@@ -110,6 +122,31 @@
     <p class="endpoint">Read live from <code>https://u5c.musashi.sundae.fi</code> over utxorpc v1</p>
     <p id="status">Connecting</p>
   </header>
+
+  <section id="replay" data-from-height="23908" data-to-height="23967" data-speed="30" data-state="ready">
+    <h2>Replay of a busy stretch</h2>
+    <p class="note">Blocks from the chain's history, fetched from Dolos when you press Replay and played faster than they were produced.</p>
+    <p id="replay-range"></p>
+    <div class="controls">
+      <button id="replay-start">Replay</button>
+      <span class="speed" id="replay-speed"></span>
+      <span class="note" id="replay-status"></span>
+    </div>
+    <div class="counts compact">
+      <div class="count headline"><b id="replay-endorser-total">0</b><span>transactions carried by endorser blocks</span></div>
+      <div class="count"><b id="replay-certified">0</b><span>Leios certificates</span></div>
+      <div class="count"><b id="replay-blocks">0</b><span>blocks played</span></div>
+      <div class="count"><b id="replay-clock">&nbsp;</b><span>chain time, UTC</span></div>
+    </div>
+    <div class="rows">
+      <table>
+        <thead>
+          <tr><th>Height and slot</th><th>Transactions</th><th>From endorser blocks</th><th>Leios</th></tr>
+        </thead>
+        <tbody id="replay-feed"></tbody>
+      </table>
+    </div>
+  </section>
 
   <section>
     <h2>New blocks</h2>
@@ -378,6 +415,144 @@
     }
   }
 
+  // Replay.
+  const replay = document.getElementById("replay");
+  const replayFrom = Number(replay.dataset.fromHeight);
+  const replayTo = Number(replay.dataset.toHeight);
+  const replaySpeed = Number(replay.dataset.speed);
+  const replayButton = document.getElementById("replay-start");
+  const historyBlocks = new Map();
+
+  const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+
+  function setReplayState(state, text) {
+    replay.dataset.state = state;
+    const status = document.getElementById("replay-status");
+    status.textContent = text;
+    status.className = state === "failed" ? "error" : "note";
+  }
+
+  async function fetchHistoryBlock(height) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const block = await view.fetchBlock(client, { height: BigInt(height) }, { timeoutMs: 60000 });
+        return { summary: view.blockSummary(block), time: Number(block.chain.value.timestamp) };
+      } catch (error) {
+        if (attempt === 4) throw new Error(`block ${number(height)}: ${error.message}`);
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+      }
+    }
+  }
+
+  function historyBlock(height) {
+    if (!historyBlocks.has(height)) {
+      historyBlocks.set(height, fetchHistoryBlock(height).catch((error) => {
+        historyBlocks.delete(height);
+        throw error;
+      }));
+    }
+    return historyBlocks.get(height);
+  }
+
+  function rangeText(first, last) {
+    return `Heights ${number(first.summary.height)} to ${number(last.summary.height)}, slots ${number(first.summary.slot)} to ${number(last.summary.slot)}, produced ${utc(first.time)} to ${utc(last.time).slice(11)} UTC`;
+  }
+
+  async function describeRange() {
+    const range = document.getElementById("replay-range");
+    range.textContent = `Heights ${number(replayFrom)} to ${number(replayTo)}`;
+    document.getElementById("replay-speed").textContent = `${replaySpeed}x`;
+    try {
+      range.textContent = rangeText(await historyBlock(replayFrom), await historyBlock(replayTo));
+    } catch (error) {
+      range.textContent = `Heights ${number(replayFrom)} to ${number(replayTo)} (could not read their slots: ${error.message})`;
+    }
+  }
+
+  async function fetchHistory() {
+    const heights = Array.from({ length: replayTo - replayFrom + 1 }, (_, index) => replayFrom + index);
+    const blocks = new Array(heights.length);
+    let next = 0;
+    let fetched = 0;
+    setReplayState("loading", `Fetching ${heights.length} blocks from Dolos`);
+    async function fetcher() {
+      while (next < heights.length) {
+        const index = next++;
+        try {
+          blocks[index] = await historyBlock(heights[index]);
+          if (blocks[index].summary.height !== String(heights[index])) {
+            throw new Error(`asked for height ${heights[index]} and got ${blocks[index].summary.height}`);
+          }
+        } catch (error) {
+          next = heights.length;
+          throw error;
+        }
+        fetched += 1;
+        setReplayState("loading", `Fetched ${fetched} of ${heights.length} blocks from Dolos`);
+      }
+    }
+    await Promise.all([fetcher(), fetcher(), fetcher()]);
+    return blocks;
+  }
+
+  function showReplayTotals(totals) {
+    document.getElementById("replay-endorser-total").textContent = number(totals.endorserTxs);
+    document.getElementById("replay-certified").textContent = number(totals.certified);
+    document.getElementById("replay-blocks").textContent = number(totals.blocks);
+  }
+
+  function addReplayRow(summary, totals) {
+    totals.blocks += 1;
+    if (summary.certificate === "certifies") totals.certified += 1;
+    if (summary.origin) totals.endorserTxs += summary.origin.endorser;
+    const row = el("tr", {},
+      el("td", {}, el("span", { "data-field": "height" }, number(summary.height)), el("br"),
+        el("span", { class: "slot", "data-field": "slot" }, number(summary.slot))),
+      el("td", { "data-field": "txs" }, number(summary.txCount)),
+      el("td", { "data-field": "endorser-txs" }, summary.origin ? number(summary.origin.endorser) : tag("warn", "certificate fields disagree")),
+      el("td", {},
+        el("div", { "data-field": "announcement" }, summary.announcement ? tag("endorser", "announced") : ""),
+        el("div", { "data-field": "certificate" }, certificateCell(summary))),
+    );
+    document.getElementById("replay-feed").prepend(row);
+  }
+
+  function playHistory(blocks) {
+    document.getElementById("replay-feed").replaceChildren();
+    const totals = { blocks: 0, certified: 0, endorserTxs: 0 };
+    showReplayTotals(totals);
+    const start = performance.now();
+    const first = blocks[0].time;
+    const last = blocks[blocks.length - 1].time;
+    let index = 0;
+    setReplayState("playing", `Playing ${blocks.length} blocks`);
+    return new Promise((resolve) => {
+      function tick() {
+        const chainTime = Math.min(last, first + (performance.now() - start) * replaySpeed);
+        while (index < blocks.length && blocks[index].time <= chainTime) addReplayRow(blocks[index++].summary, totals);
+        showReplayTotals(totals);
+        document.getElementById("replay-clock").textContent = utc(chainTime).slice(11);
+        if (index < blocks.length) setTimeout(tick, 100);
+        else resolve();
+      }
+      tick();
+    });
+  }
+
+  replayButton.addEventListener("click", async () => {
+    replayButton.disabled = true;
+    try {
+      const blocks = await fetchHistory();
+      await playHistory(blocks);
+      setReplayState("finished", `Played ${blocks.length} blocks, ${Math.round((blocks[blocks.length - 1].time - blocks[0].time) / 60000)} minutes of chain time`);
+      replayButton.textContent = "Replay again";
+    } catch (error) {
+      setReplayState("failed", `Could not fetch the history from the endpoint (${error.message}). Press Replay to try again.`);
+    }
+    replayButton.disabled = false;
+  });
+
+  describeRange();
   document.getElementById("load-demo").addEventListener("click", () => loadPair({ slot: 205422n }));
   for (const button of document.querySelectorAll("button[data-slot]")) {
     button.addEventListener("click", () => loadSubs(button.dataset.slot));

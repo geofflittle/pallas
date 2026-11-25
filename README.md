@@ -4,6 +4,8 @@ A static page that shows the Leios testnet (Musashi) as the public Dolos endpoin
 
 Open `index.html` in a browser. It loads its packages from jsDelivr and reads the endpoint directly.
 
+The Replay button fetches the blocks between the heights in the `data-from-height` and `data-to-height` attributes of the replay section, then plays them at the `data-speed` multiple of the time they took to produce.
+
 ## Check
 
 The check compares what `block-view.js` reads over grpc-web with grpcurl's answers for the same blocks.
