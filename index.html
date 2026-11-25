@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="darkreader-lock">
 <title>Leios on Musashi</title>
 <style>
   :root {
@@ -103,7 +104,7 @@
 
   .stage { background: var(--surface); box-shadow: 0 0 0 1px var(--ring); border-radius: 16px; padding: 1.1rem 1.2rem 1rem; }
   .headline { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.6rem 2rem; }
-  .hero b { display: block; font-size: clamp(3rem, 8vw, 5.6rem); font-weight: 650; line-height: 1; letter-spacing: -0.02em; }
+  .hero b { display: block; font-size: clamp(3rem, 7vw, 4.4rem); font-weight: 650; line-height: 1; letter-spacing: -0.02em; }
   .hero span { display: block; color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
   .stats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; }
   .stats b { display: block; font-size: 1.6rem; font-weight: 650; line-height: 1.1; }
@@ -142,8 +143,8 @@
   @keyframes grow { from { transform: scaleY(0); } }
   @keyframes appear { from { opacity: 0; } }
   @keyframes pulse { from { opacity: 0.35; } to { opacity: 0.9; } }
-  .readout { min-height: 2.4em; margin: 0.3rem 0 0; font-size: 0.85rem; }
-  #detail-status { font-size: 0.75rem; color: var(--muted); margin: 0.2rem 0 0; min-height: 1.4em; }
+  .readout { min-height: 1.4em; margin: 0.3rem 0 0; font-size: 0.85rem; }
+  #detail-status { font-size: 0.75rem; color: var(--muted); margin: 0 0 0 auto; min-height: 1.4em; }
   #detail-status.error { color: var(--warn-fg); }
   #detail-status button { margin: 0 0 0 0.5rem; }
 
@@ -200,6 +201,7 @@
     html { font-size: 17px; }
     .stage { padding: 0.8rem 0.7rem; border-radius: 12px; }
     .stats b { font-size: 1.25rem; }
+    .readout { min-height: 2.8em; }
   }
   @media (prefers-reduced-motion: reduce) {
     #detail-plot *, #detail-plot g[data-block] { animation: none !important; transition: none !important; }
@@ -217,11 +219,11 @@
 
   <section id="scrub" class="stage" data-start-height="23908" data-window="60" data-speed="30" data-state="loading" data-position="">
     <div class="headline">
-      <div class="hero"><b id="detail-total">0</b><span>transactions arrived through endorser blocks in these 60 blocks</span></div>
+      <div class="hero"><b id="detail-total">…</b><span>transactions arrived through endorser blocks in these 60 blocks</span></div>
       <ul class="stats">
-        <li><b id="stat-certified">0</b><span>endorser blocks certified</span></li>
-        <li><b id="stat-never">0</b><span>announced, never certified</span></li>
-        <li><b id="stat-minutes">0</b><span>minutes of chain time</span></li>
+        <li><b id="stat-certified">…</b><span>endorser blocks certified</span></li>
+        <li><b id="stat-never">…</b><span>announced, never certified</span></li>
+        <li><b id="stat-minutes">…</b><span>minutes of chain time</span></li>
       </ul>
     </div>
     <p class="range" id="detail-range"></p>
@@ -234,7 +236,6 @@
       </ul>
       <div id="detail-plot"></div>
       <p class="readout" id="detail-readout"></p>
-      <p id="detail-status" role="status"></p>
     </figure>
     <div class="timeline">
       <p class="timeline-title">The whole chain since 18 October: transactions from endorser blocks, one sample every 50 blocks. Drag to choose a stretch.</p>
@@ -248,6 +249,7 @@
         <button id="scrub-play">Play</button>
         <button class="quiet" id="scrub-later">60 blocks later</button>
         <button class="quiet" id="scrub-busy">Busiest stretch</button>
+        <p id="detail-status" role="status"></p>
       </div>
     </div>
   </section>
@@ -711,13 +713,13 @@
     const left = Math.ceil(number(top).length * font * 0.62) + 10;
     const slot = (width - left) / (windowSize + 1);
     const padTop = font * 2;
-    const baseline = padTop + (small ? 170 : 240);
+    const baseline = padTop + (small ? 170 : 180);
     const barWidth = Math.max(1, Math.min(24, slot - 2));
     const markWidth = Math.max(barWidth, Math.min(slot - 1, 8));
     const markHeight = Math.min(8, Math.max(4, markWidth));
     const announceLabel = baseline + 8 + font;
     const announceRow = announceLabel + 6;
-    const certificateRow = announceRow + markHeight + (small ? 22 : 30);
+    const certificateRow = announceRow + markHeight + (small ? 22 : 24);
     const certificateLabel = certificateRow + markHeight + 6 + font;
     const tickY = certificateLabel + 8 + font;
     return {
@@ -925,15 +927,22 @@
 
   function showSummary(position) {
     const shown = windowHeights(position).map((height) => blocks.get(height));
-    const done = shown.filter((entry) => entry?.state === "done");
-    document.getElementById("detail-total").textContent = number(done.reduce((sum, entry) => sum + (entry.summary.origin ? entry.summary.origin.endorser : 0), 0));
-    document.getElementById("stat-certified").textContent = number(done.filter((entry) => entry.summary.certificate === "certifies").length);
-    document.getElementById("stat-never").textContent = number(windowHeights(position).filter((height) => blocks.get(height)?.summary?.announcement && certifiedState(height) === "never").length);
+    const complete = neededHeights(position).every((height) => blocks.get(height)?.state === "done");
+    const counts = complete
+      ? {
+          "detail-total": shown.reduce((sum, entry) => sum + (entry.summary.origin ? entry.summary.origin.endorser : 0), 0),
+          "stat-certified": shown.filter((entry) => entry.summary.certificate === "certifies").length,
+          "stat-never": windowHeights(position).filter((height) => blocks.get(height).summary.announcement && certifiedState(height) === "never").length,
+          "stat-minutes": Math.round((shown[shown.length - 1].time - shown[0].time) / 60000),
+        }
+      : null;
+    for (const id of ["detail-total", "stat-certified", "stat-never", "stat-minutes"]) {
+      document.getElementById(id).textContent = counts ? number(counts[id]) : "…";
+    }
     const first = shown[0];
     const last = shown[shown.length - 1];
     const range = `Heights ${number(position)} to ${number(position + windowSize - 1)}`;
     if (first?.state === "done" && last?.state === "done") {
-      document.getElementById("stat-minutes").textContent = number(Math.round((last.time - first.time) / 60000));
       const dates = day(first.time) === day(last.time) ? day(first.time) : `${day(first.time)} to ${day(last.time)}`;
       document.getElementById("detail-range").textContent = `${range}, ${dates}, ${utc(first.time).slice(11, 16)} to ${utc(last.time).slice(11, 16)} UTC. A line joins each announcement to the next block, which carries its certificate (CIP-164).`;
     } else {
