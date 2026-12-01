@@ -1,0 +1,17 @@
+exclude_globs = [
+    # Test scaffolding compiled only into the crate's own tests.
+    "pallas-utxorpc/src/testing.rs",
+]
+
+exclude_re = [
+    # Equivalent: the branch runs only for integers outside i64, which are never zero.
+    'pallas-utxorpc/src/v1/mod\.rs:\d+:\d+: replace > with >= in map_plutus_int',
+    # Equivalent: at the first check a is 0, and at every later one a * d is below n * b, so a / d is too.
+    'pallas-utxorpc/src/v1/ratio\.rs:11:13: replace \* with / in nearest_ratio',
+    # Equivalent: n / b is n while b is 1, and once b exceeds 1, a * d is above n / b.
+    'pallas-utxorpc/src/v1/ratio\.rs:11:22: replace \* with / in nearest_ratio',
+    # Deprecated and called nowhere in the workspace.
+    'replace sort_reward_accounts -> Ordering with ',
+    # The Dijkstra arm is an unimplemented placeholder, so no accepted transaction passes through it.
+    'delete match arm MultiEraTx::Dijkstra\(_\) \| MultiEraTx::DijkstraSub\(\.\.\) in validate_tx',
+]
