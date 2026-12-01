@@ -363,23 +363,27 @@ second build writes the same bytes. The two are `ed4ef274...`, which proposes
 every governance action kind with every optional field, and `d781151a...`,
 which proposes them with none, and each has a view beside the eleven.
 
-`bash test_data/musashi/regen.sh` writes every view again with the
-cardano-cli 11.3.1.0 of the rc-2026w45 node image, after the cardano-cli
-11.7.0.0 release views the same transactions and `musashi/agree.sh` finds the
-two views equal on every key both print, apart from the certificate rendering
-differences it names. It refuses an image or archive whose sha256 is not the
-one listed here.
-
-| binary | role | sha256 |
-| --- | --- | --- |
-| `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet` | writes the views | `8e26644abc1eee855c7dcd47dd62ae1641a69fb134c9832fde491be779431841` |
-| `cardano-cli-11.7.0.0-x86_64-linux.tar.gz` | cross check | `08c8dc4efec91bbd0802906d6e8da7ce90394c1dc6f303bc2889702a3825f12b` |
-| `cardano-cli-11.7.0.0-aarch64-linux.tar.gz` | cross check | `442f886e17815ffac611b644726271c54faca8628f8fac93e18d4da3a5b85579` |
-
 Each view's transaction is the block transaction at the given byte offset and
-length of a block file, without its validity flag, or a transaction file.
-`regen.sh` refuses a row whose transaction id is not the one cardano-cli
-prints.
+length of a block file, without its validity flag, or a transaction file. A
+block transaction is `[body, witness set, auxiliary data, validity flag]` and
+the cli reads `[body, witness set, auxiliary data]`, so the commands below drop
+its first and last byte and write the array head `83`. From
+`test_data/musashi`, with `id`, `file`, `offset` and `bytes` set from a row of
+the table, they write that row's view with the cardano-cli of the rc-2026w45
+node image:
+
+```sh
+tx=$(mktemp -d)
+hex=$(cat "$file")
+if [ -n "$offset" ]; then
+  hex=83$(printf %s "$hex" | cut -c $((2 * offset + 3))-$((2 * (offset + bytes) - 2)))
+fi
+printf '{"type":"Tx DijkstraEra","description":"","cborHex":"%s"}' "$hex" >"$tx/tx.json"
+docker run --rm --network none -v "$tx:/tx:ro" --entrypoint cardano-cli \
+  ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:8e26644abc1eee855c7dcd47dd62ae1641a69fb134c9832fde491be779431841 \
+  debug transaction view --output-json --tx-file /tx/tx.json >"views/$id.json"
+rm -r "$tx"
+```
 
 | transaction | source | offset | bytes |
 | --- | --- | --- | --- |
@@ -399,8 +403,7 @@ prints.
 
 `musashi/protocol-parameters.json` is `cardano-cli dijkstra query
 protocol-parameters --output-json` from the chain that started 2026-09-07.
-That chain was respun on 2026-10-18, so the file is kept as recorded and
-`regen.sh` does not write it.
+That chain was respun on 2026-10-18, so the file is kept as recorded.
 
 Each hash is blake2b-256 of the header CBOR, and the transaction counts were
 read with Python's `cbor2` and `hashlib` rather than with pallas.
