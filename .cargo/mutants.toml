@@ -12,6 +12,6 @@ exclude_re = [
     'pallas-utxorpc/src/v1/ratio\.rs:11:22: replace \* with / in nearest_ratio',
     # Deprecated and called nowhere in the workspace.
     'replace sort_reward_accounts -> Ordering with ',
-    # The Dijkstra arm is an unimplemented placeholder, so no accepted transaction passes through it.
+    # The arm panics as unimplemented on each Dijkstra transaction, so it returns no verdict to compare with the ledger's.
     'delete match arm MultiEraTx::Dijkstra\(_\) \| MultiEraTx::DijkstraSub\(\.\.\) in validate_tx',
 ]
