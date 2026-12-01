@@ -380,74 +380,130 @@ fn pick(x: &Value, keys: &[&str]) -> Value {
 
 /// Lists each u5c parameter field beside the value the node reports for it, as the u5c field name, the u5c value and the node value.
 pub fn param_pairs(p: &u5c::PParams, x: &Value) -> Vec<(&'static str, Value, Value)> {
-    let models = p.cost_models.clone().unwrap_or_default();
-    let version = p.protocol_version.clone().unwrap_or_default();
-    let prices = p.prices.clone().unwrap_or_default();
+    let u5c::PParams {
+        coins_per_utxo_byte,
+        max_tx_size,
+        min_fee_coefficient,
+        min_fee_constant,
+        max_block_body_size,
+        max_block_header_size,
+        stake_key_deposit,
+        pool_deposit,
+        pool_retirement_epoch_bound,
+        desired_number_of_pools,
+        pool_influence,
+        monetary_expansion,
+        treasury_expansion,
+        min_pool_cost,
+        protocol_version,
+        max_value_size,
+        collateral_percentage,
+        max_collateral_inputs,
+        cost_models,
+        prices,
+        max_execution_units_per_transaction,
+        max_execution_units_per_block,
+        min_fee_script_ref_cost_per_byte,
+        pool_voting_thresholds,
+        drep_voting_thresholds,
+        min_committee_size,
+        committee_term_limit,
+        governance_action_validity_period,
+        governance_action_deposit,
+        drep_deposit,
+        drep_inactivity_period,
+        max_ref_script_size_per_block,
+        max_ref_script_size_per_tx,
+        ref_script_cost_stride,
+        ref_script_cost_multiplier,
+        max_pledge_leverage,
+        min_pool_margin,
+        leios_announcement_period_length,
+        leios_vote_period_length,
+        leios_diffusion_period_length,
+        leios_committee_size,
+        leios_quorum_stake_threshold,
+        max_endorser_block_references_size,
+        max_endorser_block_txs_size,
+        max_endorser_block_execution_units,
+        max_ref_script_size_per_endorser_block,
+        peras_min_candidate_block_age,
+        peras_healing_factor,
+        peras_cert_boost,
+        peras_target_committee_size,
+        peras_bootstrap_round,
+        peras_quorum_threshold_safety_margin,
+        ref_inputs_cost_per_multi_asset_policy,
+        ref_inputs_cost_per_datum_byte,
+    } = p;
+    let models = cost_models.clone().unwrap_or_default();
+    let version = protocol_version.clone().unwrap_or_default();
+    let prices = prices.clone().unwrap_or_default();
     vec![
         (
             "coins_per_utxo_byte",
-            coin(&p.coins_per_utxo_byte),
+            coin(coins_per_utxo_byte),
             x["utxoCostPerByte"].clone(),
         ),
-        ("max_tx_size", json!(p.max_tx_size), x["maxTxSize"].clone()),
+        ("max_tx_size", json!(max_tx_size), x["maxTxSize"].clone()),
         (
             "min_fee_coefficient",
-            coin(&p.min_fee_coefficient),
+            coin(min_fee_coefficient),
             x["txFeePerByte"].clone(),
         ),
         (
             "min_fee_constant",
-            coin(&p.min_fee_constant),
+            coin(min_fee_constant),
             x["txFeeFixed"].clone(),
         ),
         (
             "max_block_body_size",
-            json!(p.max_block_body_size),
+            json!(max_block_body_size),
             x["maxBlockBodySize"].clone(),
         ),
         (
             "max_block_header_size",
-            json!(p.max_block_header_size),
+            json!(max_block_header_size),
             x["maxBlockHeaderSize"].clone(),
         ),
         (
             "stake_key_deposit",
-            coin(&p.stake_key_deposit),
+            coin(stake_key_deposit),
             x["stakeAddressDeposit"].clone(),
         ),
         (
             "pool_deposit",
-            coin(&p.pool_deposit),
+            coin(pool_deposit),
             x["stakePoolDeposit"].clone(),
         ),
         (
             "pool_retirement_epoch_bound",
-            json!(p.pool_retirement_epoch_bound),
+            json!(pool_retirement_epoch_bound),
             x["poolRetireMaxEpoch"].clone(),
         ),
         (
             "desired_number_of_pools",
-            json!(p.desired_number_of_pools),
+            json!(desired_number_of_pools),
             x["stakePoolTargetNum"].clone(),
         ),
         (
             "pool_influence",
-            ratio(&p.pool_influence),
+            ratio(pool_influence),
             x["poolPledgeInfluence"].clone(),
         ),
         (
             "monetary_expansion",
-            ratio(&p.monetary_expansion),
+            ratio(monetary_expansion),
             x["monetaryExpansion"].clone(),
         ),
         (
             "treasury_expansion",
-            ratio(&p.treasury_expansion),
+            ratio(treasury_expansion),
             x["treasuryCut"].clone(),
         ),
         (
             "min_pool_cost",
-            coin(&p.min_pool_cost),
+            coin(min_pool_cost),
             x["minPoolCost"].clone(),
         ),
         (
@@ -457,17 +513,17 @@ pub fn param_pairs(p: &u5c::PParams, x: &Value) -> Vec<(&'static str, Value, Val
         ),
         (
             "max_value_size",
-            json!(p.max_value_size),
+            json!(max_value_size),
             x["maxValueSize"].clone(),
         ),
         (
             "collateral_percentage",
-            json!(p.collateral_percentage),
+            json!(collateral_percentage),
             x["collateralPercentage"].clone(),
         ),
         (
             "max_collateral_inputs",
-            json!(p.max_collateral_inputs),
+            json!(max_collateral_inputs),
             x["maxCollateralInputs"].clone(),
         ),
         (
@@ -497,22 +553,22 @@ pub fn param_pairs(p: &u5c::PParams, x: &Value) -> Vec<(&'static str, Value, Val
         ),
         (
             "max_execution_units_per_transaction",
-            ex_units(&p.max_execution_units_per_transaction),
+            ex_units(max_execution_units_per_transaction),
             x["maxTxExecutionUnits"].clone(),
         ),
         (
             "max_execution_units_per_block",
-            ex_units(&p.max_execution_units_per_block),
+            ex_units(max_execution_units_per_block),
             x["maxBlockExecutionUnits"].clone(),
         ),
         (
             "min_fee_script_ref_cost_per_byte",
-            ratio(&p.min_fee_script_ref_cost_per_byte),
+            ratio(min_fee_script_ref_cost_per_byte),
             x["minFeeRefScriptCostPerByte"].clone(),
         ),
         (
             "pool_voting_thresholds",
-            thresholds(&p.pool_voting_thresholds),
+            thresholds(pool_voting_thresholds),
             pick(
                 &x["poolVotingThresholds"],
                 &[
@@ -526,7 +582,7 @@ pub fn param_pairs(p: &u5c::PParams, x: &Value) -> Vec<(&'static str, Value, Val
         ),
         (
             "drep_voting_thresholds",
-            thresholds(&p.drep_voting_thresholds),
+            thresholds(drep_voting_thresholds),
             pick(
                 &x["dRepVotingThresholds"],
                 &[
@@ -545,114 +601,150 @@ pub fn param_pairs(p: &u5c::PParams, x: &Value) -> Vec<(&'static str, Value, Val
         ),
         (
             "min_committee_size",
-            json!(p.min_committee_size),
+            json!(min_committee_size),
             x["committeeMinSize"].clone(),
         ),
         (
             "committee_term_limit",
-            json!(p.committee_term_limit),
+            json!(committee_term_limit),
             x["committeeMaxTermLength"].clone(),
         ),
         (
             "governance_action_validity_period",
-            json!(p.governance_action_validity_period),
+            json!(governance_action_validity_period),
             x["govActionLifetime"].clone(),
         ),
         (
             "governance_action_deposit",
-            coin(&p.governance_action_deposit),
+            coin(governance_action_deposit),
             x["govActionDeposit"].clone(),
         ),
-        (
-            "drep_deposit",
-            coin(&p.drep_deposit),
-            x["dRepDeposit"].clone(),
-        ),
+        ("drep_deposit", coin(drep_deposit), x["dRepDeposit"].clone()),
         (
             "drep_inactivity_period",
-            json!(p.drep_inactivity_period),
+            json!(drep_inactivity_period),
             x["dRepActivity"].clone(),
         ),
         (
             "max_ref_script_size_per_block",
-            json!(p.max_ref_script_size_per_block),
+            json!(max_ref_script_size_per_block),
             x["maxRefScriptSizePerBlock"].clone(),
         ),
         (
             "max_ref_script_size_per_tx",
-            json!(p.max_ref_script_size_per_tx),
+            json!(max_ref_script_size_per_tx),
             x["maxRefScriptSizePerTx"].clone(),
         ),
         (
             "ref_script_cost_stride",
-            json!(p.ref_script_cost_stride),
+            json!(ref_script_cost_stride),
             x["refScriptCostStride"].clone(),
         ),
         (
             "ref_script_cost_multiplier",
-            ratio(&p.ref_script_cost_multiplier),
+            ratio(ref_script_cost_multiplier),
             x["refScriptCostMultiplier"].clone(),
         ),
         (
             "max_pledge_leverage",
-            ratio(&p.max_pledge_leverage),
+            ratio(max_pledge_leverage),
             x["maxPledgeLeverage"].clone(),
         ),
         (
             "min_pool_margin",
-            ratio(&p.min_pool_margin),
+            ratio(min_pool_margin),
             x["minPoolMargin"].clone(),
         ),
         (
             "leios_announcement_period_length",
-            json!(p.leios_announcement_period_length),
+            json!(leios_announcement_period_length),
             x["leiosAnnouncementPeriodLength"].clone(),
         ),
         (
             "leios_vote_period_length",
-            json!(p.leios_vote_period_length),
+            json!(leios_vote_period_length),
             x["leiosVotePeriodLength"].clone(),
         ),
         (
             "leios_diffusion_period_length",
-            json!(p.leios_diffusion_period_length),
+            json!(leios_diffusion_period_length),
             x["leiosDiffusionPeriodLength"].clone(),
         ),
         (
             "leios_committee_size",
-            json!(p.leios_committee_size),
+            json!(leios_committee_size),
             x["leiosCommitteeSize"].clone(),
         ),
         (
             "leios_quorum_stake_threshold",
-            ratio(&p.leios_quorum_stake_threshold),
+            ratio(leios_quorum_stake_threshold),
             x["leiosQuorumStakeThreshold"].clone(),
         ),
         (
             "max_endorser_block_references_size",
-            json!(p.max_endorser_block_references_size),
+            json!(max_endorser_block_references_size),
             x["maxEndorserBlockReferencesSize"].clone(),
         ),
         (
             "max_endorser_block_txs_size",
-            json!(p.max_endorser_block_txs_size),
+            json!(max_endorser_block_txs_size),
             x["maxEndorserBlockTxsSize"].clone(),
         ),
         (
             "max_endorser_block_execution_units",
-            ex_units(&p.max_endorser_block_execution_units),
+            ex_units(max_endorser_block_execution_units),
             x["maxEndorserBlockExecutionUnits"].clone(),
         ),
         (
             "max_ref_script_size_per_endorser_block",
-            json!(p.max_ref_script_size_per_endorser_block),
+            json!(max_ref_script_size_per_endorser_block),
             x["maxRefScriptSizePerEndorserBlock"].clone(),
+        ),
+        (
+            "peras_min_candidate_block_age",
+            json!(peras_min_candidate_block_age),
+            x["perasMinCandidateBlockAge"].clone(),
+        ),
+        (
+            "peras_healing_factor",
+            ratio(peras_healing_factor),
+            x["perasHealingFactor"].clone(),
+        ),
+        (
+            "peras_cert_boost",
+            json!(peras_cert_boost),
+            x["perasCertBoost"].clone(),
+        ),
+        (
+            "peras_target_committee_size",
+            json!(peras_target_committee_size),
+            x["perasTargetCommitteeSize"].clone(),
+        ),
+        (
+            "peras_bootstrap_round",
+            json!(peras_bootstrap_round),
+            x["perasBootstrapRound"].clone(),
+        ),
+        (
+            "peras_quorum_threshold_safety_margin",
+            ratio(peras_quorum_threshold_safety_margin),
+            x["perasQuorumThresholdSafetyMargin"].clone(),
+        ),
+        (
+            "ref_inputs_cost_per_multi_asset_policy",
+            coin(ref_inputs_cost_per_multi_asset_policy),
+            x["refInputsCostPerMultiAssetPolicy"].clone(),
+        ),
+        (
+            "ref_inputs_cost_per_datum_byte",
+            coin(ref_inputs_cost_per_datum_byte),
+            x["refInputsCostPerDatumByte"].clone(),
         ),
     ]
 }
 
 /// The node parameter keys that `param_pairs` reads.
-pub const NODE_KEYS_WITH_FIELD: [&str; 46] = [
+pub const NODE_KEYS_WITH_FIELD: [&str; 54] = [
     "utxoCostPerByte",
     "maxTxSize",
     "txFeePerByte",
@@ -699,6 +791,14 @@ pub const NODE_KEYS_WITH_FIELD: [&str; 46] = [
     "maxEndorserBlockTxsSize",
     "maxEndorserBlockExecutionUnits",
     "maxRefScriptSizePerEndorserBlock",
+    "perasMinCandidateBlockAge",
+    "perasHealingFactor",
+    "perasCertBoost",
+    "perasTargetCommitteeSize",
+    "perasBootstrapRound",
+    "perasQuorumThresholdSafetyMargin",
+    "refInputsCostPerMultiAssetPolicy",
+    "refInputsCostPerDatumByte",
 ];
 
 /// Tells whether two parameter values are both present and agree, numbers to a relative tolerance of one part in a billion.
@@ -720,7 +820,10 @@ pub fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// The u5c fields that are absent when the ledger holds no value, each beside the node key that reports that value as null.
-pub const NULLABLE_FIELDS: [(&str, &str); 1] = [("max_pledge_leverage", "maxPledgeLeverage")];
+pub const NULLABLE_FIELDS: [(&str, &str); 2] = [
+    ("max_pledge_leverage", "maxPledgeLeverage"),
+    ("peras_bootstrap_round", "perasBootstrapRound"),
+];
 
 /// Tells whether u5c leaves a nullable field absent and the node reports its key with a null.
 fn both_hold_no_value(field: &str, a: &Value, x: &Value) -> bool {
