@@ -10,7 +10,8 @@ use u5c::governance_action::GovernanceAction as G;
 
 pub mod common;
 
-use common::transaction_view::{COMPARED, Comparison, compare, empty, parameter_changes};
+use common::transaction_view::v1::{compare, empty, parameter_changes};
+use common::transaction_view::{COMPARED, Comparison};
 use common::{common, fixtures, hex_fixture, mapper, schema};
 
 const AUXILIARY: &str = "24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48";
