@@ -28,16 +28,20 @@ const EVERY_CONWAY_PARAMETER: &str =
     "10e45f3c47bee21ae2fdf1cd4de41b6a36090e18650134371656763186a1a13e";
 const EVERY_DIJKSTRA_PARAMETER: &str =
     "14cc1b972f9b1dd83ff07e82e501afc07937c15290c81687e2eb303346ef8f0f";
+const WIDE_INTEGERS: &str = "8dabeaf73732abb9c9cd3f7e458ddc7151fdee72f84e853e0caaff96ea9c1ed9";
 
-/// Every transaction of the fixture blocks and of the fixture transaction files as u5c holds it, by its hex id.
-fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
+/// Every transaction of the fixture blocks and of the fixture transaction files as one schema's mapper holds it, by the hex id `id` reads.
+fn mapped<T>(
+    block_txs: impl Fn(&MultiEraBlock) -> Vec<T>,
+    map_tx: impl Fn(&MultiEraTx) -> T,
+    id: impl Fn(&T) -> String,
+) -> BTreeMap<String, T> {
     let mut out = BTreeMap::new();
     for path in fixtures("blocks") {
         let raw = hex_fixture(&path);
         let block = MultiEraBlock::decode(&raw).expect("a block");
-        let mapped = mapper().map_block(&block);
-        for tx in mapped.body.into_iter().flat_map(|b| b.tx) {
-            out.insert(hex::encode(&common(&tx).hash), tx);
+        for tx in block_txs(&block) {
+            out.insert(id(&tx), tx);
         }
     }
     for (dir, era) in [
@@ -48,11 +52,27 @@ fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
             let raw = hex_fixture(&path);
             let tx = MultiEraTx::decode_for_era(era, &raw)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let mapped = mapper().map_tx(&tx);
-            out.insert(hex::encode(&common(&mapped).hash), mapped);
+            let mapped = map_tx(&tx);
+            out.insert(id(&mapped), mapped);
         }
     }
     out
+}
+
+/// Every transaction of the fixture blocks and of the fixture transaction files as u5c holds it, by its hex id.
+fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
+    mapped(
+        |b| {
+            mapper()
+                .map_block(b)
+                .body
+                .into_iter()
+                .flat_map(|b| b.tx)
+                .collect()
+        },
+        |tx| mapper().map_tx(tx),
+        |tx| hex::encode(&common(tx).hash),
+    )
 }
 
 /// Every node view beside the transaction id its file is named for.
@@ -74,8 +94,11 @@ fn views() -> Vec<(String, Value)> {
         .collect()
 }
 
-/// Each view compared with the u5c transaction it names, panicking on a view no fixture block holds.
-fn comparisons(txs: &BTreeMap<String, u5c::Tx>) -> Vec<(String, Comparison)> {
+/// Each view compared by `compare` with the transaction it names, panicking on a view no fixture block holds.
+fn comparisons<T>(
+    txs: &BTreeMap<String, T>,
+    compare: fn(&Value, &T) -> Vec<Comparison>,
+) -> Vec<(String, Comparison)> {
     views()
         .into_iter()
         .flat_map(|(id, view)| {
@@ -101,10 +124,19 @@ fn differences(comparisons: &[(String, Comparison)]) -> Vec<String> {
 
 /// The difference lines of the keys whose u5c value changing the transaction `id` alters and the node's value then differs from.
 fn added(id: &str, change: fn(&mut u5c::Tx)) -> Vec<String> {
-    let mut txs = mapped_txs();
-    let before = comparisons(&txs);
+    added_in(mapped_txs(), compare, id, change)
+}
+
+/// The difference lines of the keys whose value changing the transaction `id` of `txs` alters and the node's value then differs from.
+fn added_in<T>(
+    mut txs: BTreeMap<String, T>,
+    compare: fn(&Value, &T) -> Vec<Comparison>,
+    id: &str,
+    change: fn(&mut T),
+) -> Vec<String> {
+    let before = comparisons(&txs, compare);
     change(txs.get_mut(id).expect("the changed transaction"));
-    let after = comparisons(&txs);
+    let after = comparisons(&txs, compare);
     before
         .iter()
         .zip(&after)
@@ -352,30 +384,46 @@ fn each_compared_key_differs_for_a_changed_value() {
     }
 }
 
+/// The compared keys for which every view holds the value a transaction holding no field renders.
+fn unshown(comparisons: &[(String, Comparison)], empty: &[Comparison]) -> Vec<&'static str> {
+    empty
+        .iter()
+        .filter(|e| {
+            !comparisons
+                .iter()
+                .any(|(_, c)| c.key == e.key && c.node != e.u5c)
+        })
+        .map(|e| e.key)
+        .collect()
+}
+
 #[test]
 fn u5c_holds_what_the_node_shows_of_each_transaction() {
-    let comparisons = comparisons(&mapped_txs());
+    let comparisons = comparisons(&mapped_txs(), compare);
     let differences = differences(&comparisons);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let empty = empty();
-    let unheld: Vec<&str> = COMPARED
-        .iter()
-        .zip(&empty)
-        .filter(|(key, e)| {
-            !comparisons
-                .iter()
-                .any(|(_, c)| c.key == **key && c.node != e.u5c)
-        })
-        .map(|(key, _)| *key)
-        .collect();
+    assert_eq!(empty.len(), COMPARED.len());
+    let unheld = unshown(&comparisons, &empty);
     assert!(
         unheld.is_empty(),
         "no node view holds a value for {unheld:?}"
     );
 }
 
+/// The parameters of each parameter change a view prints beside those a schema renders for the same proposal.
+type ParameterChanges<T> = fn(&Value, &T) -> Vec<(Map<String, Value>, Map<String, Value>)>;
+
 /// One line for each parameter of a parameter change whose u5c value differs from the node's, by the name the view prints.
 fn parameter_differences(txs: &BTreeMap<String, u5c::Tx>) -> Vec<String> {
+    parameter_differences_in(txs, parameter_changes)
+}
+
+/// One line for each parameter of a parameter change whose value in `txs` differs from the node's, by the name the view prints.
+fn parameter_differences_in<T>(
+    txs: &BTreeMap<String, T>,
+    parameter_changes: ParameterChanges<T>,
+) -> Vec<String> {
     views()
         .into_iter()
         .flat_map(|(id, view)| {
@@ -664,4 +712,171 @@ fn a_view_without_a_compared_key_fails() {
     let (id, mut view) = views().remove(0);
     view.as_object_mut().expect("an object").remove("fee");
     compare(&view, &txs[&id]);
+}
+
+/// The views compared with what the v1beta mapper holds of each transaction.
+mod v1beta {
+    use pallas_utxorpc::v1beta::Mapper;
+    use pallas_utxorpc::v1beta::spec::cardano as u5c;
+    use u5c::governance_action::GovernanceAction as G;
+
+    use super::*;
+    use crate::common::NoLedger;
+    use crate::common::transaction_view::v1beta::{UNHELD, compare, empty, parameter_changes};
+
+    /// The v1beta mapper the tests check.
+    fn mapper() -> Mapper<NoLedger> {
+        Mapper::new(NoLedger)
+    }
+
+    /// Every fixture transaction as the v1beta mapper holds it, by its hex id.
+    fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
+        mapped(
+            |b| {
+                mapper()
+                    .map_block(b)
+                    .body
+                    .into_iter()
+                    .flat_map(|b| b.tx)
+                    .collect()
+            },
+            |tx| mapper().map_tx(tx),
+            |tx| hex::encode(&tx.hash),
+        )
+    }
+
+    /// The v1beta integer `v`.
+    fn int(v: i64) -> Option<u5c::BigInt> {
+        Some(u5c::BigInt {
+            big_int: Some(u5c::big_int::BigInt::Int(v)),
+        })
+    }
+
+    /// A compared key, the id of a fixture transaction and a change to that transaction's value at the key.
+    type Change = (&'static str, &'static str, fn(&mut u5c::Tx));
+
+    /// One change for each compared key v1beta holds.
+    const CHANGES: [Change; 14] = [
+        ("inputs", PLAIN, |tx| tx.inputs[0].output_index += 1),
+        ("outputs", PLAIN, |tx| tx.outputs[0].coin = int(1)),
+        ("collateral inputs", SPEND, |tx| {
+            tx.collateral.as_mut().expect("collateral").collateral[0].output_index += 1
+        }),
+        ("return collateral", PROPOSAL, |tx| {
+            let c = tx.collateral.as_mut().expect("collateral");
+            c.collateral_return.as_mut().expect("a return").coin = int(1)
+        }),
+        ("fee", PLAIN, |tx| tx.fee = int(1)),
+        ("validity range", SPEND, |tx| {
+            tx.validity.as_mut().expect("a validity").start = 1
+        }),
+        ("metadata", AUXILIARY, |tx| {
+            tx.auxiliary.as_mut().expect("auxiliary data").metadata[0].label += 1
+        }),
+        ("auxiliary scripts", AUXILIARY, |tx| {
+            tx.auxiliary.as_mut().expect("auxiliary data").scripts.pop();
+        }),
+        ("withdrawals", WITHDRAWALS, |tx| {
+            tx.withdrawals[1].coin = int(1)
+        }),
+        ("mint", MINT, |tx| tx.mint[0].assets[0].quantity = int(8)),
+        ("certificates", REFUNDS, |tx| tx.certificates.swap(0, 2)),
+        ("governance actions", PROPOSAL, |tx| {
+            tx.proposals[0].anchor.as_mut().expect("an anchor").url += "x"
+        }),
+        ("voters", VOTES, |tx| tx.votes[0].votes[0].vote = 1),
+        ("redeemers", MINT, |tx| {
+            let w = tx.witnesses.as_mut().expect("witnesses");
+            w.redeemers[0].ex_units.as_mut().expect("units").steps += 1
+        }),
+    ];
+
+    #[test]
+    fn each_unheld_key_is_a_compared_key() {
+        for (key, _) in UNHELD {
+            assert!(COMPARED.contains(&key), "{key}");
+        }
+    }
+
+    #[test]
+    fn each_compared_key_differs_for_a_changed_value() {
+        let keys: Vec<&str> = CHANGES.iter().map(|(key, _, _)| *key).collect();
+        let held: Vec<&str> = empty().iter().map(|e| e.key).collect();
+        assert_eq!(keys, held);
+        for (key, id, change) in CHANGES {
+            assert_eq!(
+                added_in(mapped_txs(), compare, id, change),
+                vec![format!("{key} differs in {id}")]
+            );
+        }
+    }
+
+    /// The keys and views where v1beta differs from the node, each beside the mapper defect that makes it differ.
+    const KNOWN: [(&str, &str, &str); 4] = [
+        (
+            "outputs",
+            WIDE_INTEGERS,
+            "the mapper cuts a Plutus integer to 64 bits",
+        ),
+        (
+            "redeemers",
+            WIDE_INTEGERS,
+            "the mapper cuts a Plutus integer to 64 bits",
+        ),
+        (
+            "withdrawals",
+            WITHDRAWALS,
+            "the mapper orders withdrawals by their bytes",
+        ),
+        (
+            "redeemers",
+            WITHDRAWALS,
+            "the mapper indexes reward redeemers by the byte order of the withdrawals",
+        ),
+    ];
+
+    #[test]
+    fn u5c_holds_what_the_node_shows_of_each_transaction() {
+        let comparisons = comparisons(&mapped_txs(), compare);
+        let known: Vec<String> = KNOWN
+            .iter()
+            .map(|(key, id, _)| format!("{key} differs in {id}"))
+            .collect();
+        assert_eq!(differences(&comparisons), known);
+        let unheld = unshown(&comparisons, &empty());
+        assert!(
+            unheld.is_empty(),
+            "no node view holds a value for {unheld:?}"
+        );
+    }
+
+    #[test]
+    fn u5c_holds_each_parameter_the_node_shows() {
+        let differences = parameter_differences_in(&mapped_txs(), parameter_changes);
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
+    }
+
+    #[test]
+    fn two_swapped_u5c_parameters_each_differ_from_the_node() {
+        for id in [EVERY_CONWAY_PARAMETER, EVERY_DIJKSTRA_PARAMETER] {
+            let mut txs = mapped_txs();
+            let tx = txs.get_mut(id).expect("the changed transaction");
+            let action = tx.proposals[0]
+                .gov_action
+                .as_mut()
+                .and_then(|a| a.governance_action.as_mut());
+            let Some(G::ParameterChangeAction(a)) = action else {
+                panic!("{action:?} is not a parameter change");
+            };
+            let update = a.protocol_param_update.as_mut().expect("an update");
+            std::mem::swap(&mut update.max_block_body_size, &mut update.max_tx_size);
+            assert_eq!(
+                parameter_differences_in(&txs, parameter_changes),
+                vec![
+                    format!("maxBlockBodySize differs in {id}"),
+                    format!("maxTxSize differs in {id}"),
+                ]
+            );
+        }
+    }
 }

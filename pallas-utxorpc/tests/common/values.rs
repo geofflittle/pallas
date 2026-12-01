@@ -108,48 +108,71 @@ pub fn source_datum(x: &PlutusData) -> Vec<Token> {
     out
 }
 
-/// The preorder tokens of a u5c datum.
-pub fn u5c_datum(x: &u5c::PlutusData) -> Vec<Token> {
-    use u5c::big_int::BigInt as B;
-    use u5c::plutus_data::PlutusData as P;
-    let mut out = Vec::new();
-    let mut stack = vec![Some(x)];
-    while let Some(x) = stack.pop() {
-        let Some(x) = x.and_then(|x| x.plutus_data.as_ref()) else {
-            out.push(Token::Absent);
-            continue;
-        };
-        match x {
-            P::Constr(c) => {
-                out.push(Token::Constr {
-                    tag: c.tag.into(),
-                    any_constructor: c.any_constructor,
-                    fields: c.fields.len(),
-                });
-                stack.extend(c.fields.iter().rev().map(Some));
+/// Defines the readers of u5c integers and datums for the schema the caller names `u5c`.
+macro_rules! u5c_readers {
+    () => {
+        /// Reads a u5c integer that holds a coin or a quantity.
+        pub fn natural(x: Option<&u5c::BigInt>) -> u64 {
+            match x.and_then(|x| x.big_int.as_ref()) {
+                Some(u5c::big_int::BigInt::Int(v)) => {
+                    u64::try_from(*v).expect("a negative quantity")
+                }
+                Some(u5c::big_int::BigInt::BigUInt(b)) => b
+                    .iter()
+                    .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte)),
+                Some(u5c::big_int::BigInt::BigNInt(_)) => panic!("a negative quantity"),
+                None => 0,
             }
-            P::Map(m) => {
-                out.push(Token::Map(m.pairs.len()));
-                for p in m.pairs.iter().rev() {
-                    stack.push(p.value.as_ref());
-                    stack.push(p.key.as_ref());
+        }
+
+        /// The preorder tokens of a u5c datum.
+        pub fn u5c_datum(x: &u5c::PlutusData) -> Vec<Token> {
+            use u5c::big_int::BigInt as B;
+            use u5c::plutus_data::PlutusData as P;
+            let mut out = Vec::new();
+            let mut stack = vec![Some(x)];
+            while let Some(x) = stack.pop() {
+                let Some(x) = x.and_then(|x| x.plutus_data.as_ref()) else {
+                    out.push(Token::Absent);
+                    continue;
+                };
+                match x {
+                    P::Constr(c) => {
+                        out.push(Token::Constr {
+                            tag: c.tag.into(),
+                            any_constructor: c.any_constructor,
+                            fields: c.fields.len(),
+                        });
+                        stack.extend(c.fields.iter().rev().map(Some));
+                    }
+                    P::Map(m) => {
+                        out.push(Token::Map(m.pairs.len()));
+                        for p in m.pairs.iter().rev() {
+                            stack.push(p.value.as_ref());
+                            stack.push(p.key.as_ref());
+                        }
+                    }
+                    P::Array(a) => {
+                        out.push(Token::Array(a.items.len()));
+                        stack.extend(a.items.iter().rev().map(Some));
+                    }
+                    P::BigInt(b) => out.push(match b.big_int.as_ref() {
+                        Some(B::Int(i)) => small((*i).into()),
+                        Some(B::BigUInt(n)) => integer(false, n),
+                        Some(B::BigNInt(n)) => integer(true, n),
+                        None => Token::Absent,
+                    }),
+                    P::BoundedBytes(b) => out.push(Token::Bytes(b.to_vec())),
                 }
             }
-            P::Array(a) => {
-                out.push(Token::Array(a.items.len()));
-                stack.extend(a.items.iter().rev().map(Some));
-            }
-            P::BigInt(b) => out.push(match b.big_int.as_ref() {
-                Some(B::Int(i)) => small((*i).into()),
-                Some(B::BigUInt(n)) => integer(false, n),
-                Some(B::BigNInt(n)) => integer(true, n),
-                None => Token::Absent,
-            }),
-            P::BoundedBytes(b) => out.push(Token::Bytes(b.to_vec())),
+            out
         }
-    }
-    out
+    };
 }
+
+pub(crate) use u5c_readers;
+
+u5c_readers!();
 
 /// The coin a u5c integer holds, or None for one that is negative, absent or above u64.
 fn coin(x: &u5c::BigInt) -> Option<u64> {

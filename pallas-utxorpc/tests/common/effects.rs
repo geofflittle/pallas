@@ -4,18 +4,7 @@ use pallas_utxorpc::v1::spec::cardano as u5c;
 
 use super::common;
 use super::model::{AccountOp, Credential, Effects, Origin, Output, RefScript, TxIn};
-
-/// Reads a u5c integer that holds a coin or a quantity.
-pub fn natural(x: Option<&u5c::BigInt>) -> u64 {
-    match x.and_then(|x| x.big_int.as_ref()) {
-        Some(u5c::big_int::BigInt::Int(v)) => u64::try_from(*v).expect("a negative quantity"),
-        Some(u5c::big_int::BigInt::BigUInt(b)) => b
-            .iter()
-            .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte)),
-        Some(u5c::big_int::BigInt::BigNInt(_)) => panic!("a negative quantity"),
-        None => 0,
-    }
-}
+use super::values::natural;
 
 fn id32(bytes: &[u8]) -> [u8; 32] {
     bytes.try_into().expect("a 32 byte id")

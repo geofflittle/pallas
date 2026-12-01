@@ -27,17 +27,26 @@ fn mainnet_block(name: &str) -> PathBuf {
         .join(format!("{name}.block"))
 }
 
-/// The raw `[era, block]` records of the Musashi blocks and then the mainnet blocks with the u5c block mapped from each, by block file name.
-fn blocks() -> Vec<(String, Vec<u8>, u5c::Block)> {
+/// The raw `[era, block]` records of the Musashi blocks and then the mainnet blocks, by block file name.
+fn raw_blocks() -> Vec<(String, Vec<u8>)> {
     fixtures("blocks")
         .into_iter()
         .chain(MAINNET.map(mainnet_block))
         .map(|path| {
-            let raw = hex_fixture(&path);
+            let name = path.file_stem().and_then(|s| s.to_str()).expect("a name");
+            (name.to_owned(), hex_fixture(&path))
+        })
+        .collect()
+}
+
+/// The raw `[era, block]` records of the Musashi blocks and then the mainnet blocks with the u5c block mapped from each, by block file name.
+fn blocks() -> Vec<(String, Vec<u8>, u5c::Block)> {
+    raw_blocks()
+        .into_iter()
+        .map(|(name, raw)| {
             let block = MultiEraBlock::decode(&raw).expect("a block");
             let mapped = mapper().map_block(&block);
-            let name = path.file_stem().and_then(|s| s.to_str()).expect("a name");
-            (name.to_owned(), raw, mapped)
+            (name, raw, mapped)
         })
         .collect()
 }
@@ -121,26 +130,44 @@ fn served_form(written: Written) -> Vec<u8> {
     }
 }
 
-/// The tag the Dijkstra CDDL `redeemer_tag` writes for the u5c purpose `purpose`.
-fn purpose_tag(purpose: i32) -> u64 {
-    use u5c::RedeemerPurpose as P;
-    match P::try_from(purpose) {
-        Ok(P::Spend) => 0,
-        Ok(P::Mint) => 1,
-        Ok(P::Cert) => 2,
-        Ok(P::Reward) => 3,
-        Ok(P::Vote) => 4,
-        Ok(P::Propose) => 5,
-        Ok(P::Guarding) => 6,
-        _ => panic!("u5c serves a redeemer purpose {purpose} with no Dijkstra tag"),
+/// The tag the Dijkstra CDDL `redeemer_tag` writes for the u5c purpose of the protobuf name `purpose`, which each schema spells alike.
+fn purpose_tag(purpose: Option<&str>) -> u64 {
+    match purpose {
+        Some("REDEEMER_PURPOSE_SPEND") => 0,
+        Some("REDEEMER_PURPOSE_MINT") => 1,
+        Some("REDEEMER_PURPOSE_CERT") => 2,
+        Some("REDEEMER_PURPOSE_REWARD") => 3,
+        Some("REDEEMER_PURPOSE_VOTE") => 4,
+        Some("REDEEMER_PURPOSE_PROPOSE") => 5,
+        Some("REDEEMER_PURPOSE_GUARDING") => 6,
+        _ => panic!("u5c serves a redeemer purpose {purpose:?} with no Dijkstra tag"),
+    }
+}
+
+/// A redeemer served beside an input, a withdrawal, a certificate or a mint, with where it is served.
+struct Attached {
+    site: String,
+    tag: u64,
+    index: u64,
+    bytes: Vec<u8>,
+}
+
+/// The served redeemer `r` of a v1 transaction at the site `site`.
+fn attached_v1(site: String, r: u5c::Redeemer) -> Attached {
+    let purpose = u5c::RedeemerPurpose::try_from(r.purpose).map(|p| p.as_str_name());
+    Attached {
+        site,
+        tag: purpose_tag(purpose.ok()),
+        index: r.index.into(),
+        bytes: r.original_cbor.to_vec(),
     }
 }
 
 /// Each redeemer u5c serves beside an input, a withdrawal or a certificate, named by where it is served.
-fn attached(p: &Pair) -> Vec<(String, u5c::Redeemer)> {
+fn attached(p: &Pair) -> Vec<Attached> {
     let t = &p.served;
     let at = |site: &str, i: usize, r: &Option<u5c::Redeemer>| {
-        r.clone().map(|r| (format!("{site} {i}"), r))
+        r.clone().map(|r| attached_v1(format!("{site} {i}"), r))
     };
     let mut out = Vec::new();
     for (site, inputs) in [
@@ -170,49 +197,119 @@ fn attached(p: &Pair) -> Vec<(String, u5c::Redeemer)> {
     out
 }
 
-/// One line for each served redeemer whose bytes are not the bytes the block writes for it, or whose place in the witness set differs.
-fn redeemer_differences(pairs: &[Pair]) -> Vec<String> {
+/// One line for each redeemer served for the transaction `id` whose bytes are not the bytes the block writes for it in `written`, or whose place in the witness set differs, judging the witness set only where the schema serves one.
+fn redeemer_lines(
+    id: &str,
+    written: Option<&block_bytes::Redeemers>,
+    witness_set: Option<Vec<Vec<u8>>>,
+    attached: Vec<Attached>,
+) -> Vec<String> {
     let mut out = Vec::new();
-    for p in pairs {
-        let id = &p.id;
-        let written: Vec<&Redeemer> = p
-            .written
-            .redeemers
-            .iter()
-            .flat_map(|r| &r.entries)
-            .collect();
-        let served: Vec<&u5c::Redeemer> = p
-            .served
-            .witnesses
-            .iter()
-            .flat_map(|w| &w.redeemers)
-            .collect();
-        if written.len() != served.len() {
+    let written: Vec<&Redeemer> = written.iter().flat_map(|r| &r.entries).collect();
+    match witness_set {
+        Some(served) if written.len() != served.len() => {
             out.push(format!("witness set redeemer count differs in {id}"));
-        } else {
+        }
+        Some(served) => {
             for (i, (w, s)) in written.iter().zip(&served).enumerate() {
-                if s.original_cbor[..] != served_form(w.written) {
+                if *s != served_form(w.written) {
                     out.push(format!("witness set redeemer {i} differs in {id}"));
                 }
             }
         }
-        for (site, s) in attached(p) {
-            let (tag, index) = (purpose_tag(s.purpose), u64::from(s.index));
-            let at: Vec<_> = written
-                .iter()
-                .filter(|w| w.tag == tag && w.index == index)
-                .collect();
-            match at.as_slice() {
-                [w] if s.original_cbor[..] == served_form(w.written) => {}
-                [_] => out.push(format!("{site} redeemer differs in {id}")),
-                [] => out.push(format!("{site} redeemer is not in the witness set of {id}")),
-                _ => panic!(
-                    "{id} writes the redeemer {tag} {index} more than once, which no check here covers"
-                ),
-            }
+        None => {}
+    }
+    for Attached {
+        site,
+        tag,
+        index,
+        bytes,
+    } in attached
+    {
+        let at: Vec<_> = written
+            .iter()
+            .filter(|w| w.tag == tag && w.index == index)
+            .collect();
+        match at.as_slice() {
+            [w] if bytes == served_form(w.written) => {}
+            [_] => out.push(format!("{site} redeemer differs in {id}")),
+            [] => out.push(format!("{site} redeemer is not in the witness set of {id}")),
+            _ => panic!(
+                "{id} writes the redeemer {tag} {index} more than once, which no check here covers"
+            ),
         }
     }
     out
+}
+
+/// One line for each served redeemer whose bytes are not the bytes the block writes for it, or whose place in the witness set differs.
+fn redeemer_differences(pairs: &[Pair]) -> Vec<String> {
+    pairs
+        .iter()
+        .flat_map(|p| {
+            let witness_set = p
+                .served
+                .witnesses
+                .iter()
+                .flat_map(|w| &w.redeemers)
+                .map(|r| r.original_cbor.to_vec())
+                .collect();
+            redeemer_lines(
+                &p.id,
+                p.written.redeemers.as_ref(),
+                Some(witness_set),
+                attached(p),
+            )
+        })
+        .collect()
+}
+
+/// What a schema before v1 serves of one transaction that the redeemer check judges.
+struct ServedRedeemers {
+    hash: Vec<u8>,
+    witness_set: Option<Vec<Vec<u8>>>,
+    attached: Vec<Attached>,
+}
+
+/// One line for each redeemer a schema before v1 serves, as `served` reads it from the block, whose bytes or place differ from what the block writes, beside the number of served redeemers judged at each kind of site, panicking unless the schema serves the transactions the block writes in their order.
+fn schema_redeemer_differences(
+    served: impl Fn(&MultiEraBlock) -> Vec<ServedRedeemers>,
+) -> (Vec<String>, BTreeMap<String, usize>) {
+    let mut out = Vec::new();
+    let mut judged = BTreeMap::new();
+    for (name, raw) in raw_blocks() {
+        let written = block_bytes::transactions(&raw);
+        let served = served(&MultiEraBlock::decode(&raw).expect("a block"));
+        assert_eq!(
+            written.len(),
+            served.len(),
+            "block {name} writes {} transactions and u5c serves {}",
+            written.len(),
+            served.len()
+        );
+        for (w, s) in written.iter().zip(served) {
+            let id = Hasher::<256>::hash(w.body);
+            assert_eq!(
+                &s.hash[..],
+                &id[..],
+                "u5c serves another transaction where the block writes {id}"
+            );
+            let mut add = |kind: &str, n: usize| {
+                *judged.entry(kind.to_owned()).or_insert(0) += n;
+            };
+            add("witness set", s.witness_set.as_ref().map_or(0, Vec::len));
+            for a in &s.attached {
+                add(a.site.rsplit_once(' ').map_or("", |(kind, _)| kind), 1);
+            }
+            out.extend(redeemer_lines(
+                &hex::encode(id),
+                w.redeemers.as_ref(),
+                s.witness_set,
+                s.attached,
+            ));
+        }
+    }
+    (out, judged)
 }
 
 /// One line for each served body hash that is not the bytes the block writes at its body key.
@@ -434,7 +531,7 @@ fn classes(pairs: &[Pair]) -> BTreeMap<String, usize> {
         {
             add("repeated redeemer keys", 1);
         }
-        for (site, _) in attached(p) {
+        for Attached { site, .. } in attached(p) {
             add(
                 "redeemers served beside an input, withdrawal or certificate",
                 1,
@@ -749,7 +846,7 @@ fn repaired(mut p: Pair) -> Pair {
         .flat_map(|r| r.entries.clone())
         .collect();
     let fix = |r: &mut u5c::Redeemer| {
-        let (tag, index) = (purpose_tag(r.purpose), u64::from(r.index));
+        let Attached { tag, index, .. } = attached_v1(String::new(), r.clone());
         if let Some(w) = written.iter().find(|w| w.tag == tag && w.index == index) {
             r.original_cbor = served_form(w.written).into();
         }
@@ -912,4 +1009,87 @@ fn a_served_transaction_the_block_does_not_write_there_fails() {
     let mut served = p.served.clone();
     served.hash = vec![0; 32].into();
     pair(p.written, &served, Vec::new(), false);
+}
+
+/// The redeemer bytes the v1beta mapper serves compared with the bytes the node wrote, the body hashes and sub transactions unjudged since v1beta holds neither.
+mod v1beta {
+    use pallas_utxorpc::v1beta::Mapper;
+    use pallas_utxorpc::v1beta::spec::cardano as u5c;
+
+    use super::*;
+    use crate::common::NoLedger;
+
+    /// The served redeemer `r` at the site `site`.
+    fn attached_at(site: &str, i: usize, r: &Option<u5c::Redeemer>) -> Option<Attached> {
+        let r = r.as_ref()?;
+        let purpose = u5c::RedeemerPurpose::try_from(r.purpose).map(|p| p.as_str_name());
+        Some(Attached {
+            site: format!("{site} {i}"),
+            tag: purpose_tag(purpose.ok()),
+            index: r.index.into(),
+            bytes: r.original_cbor.to_vec(),
+        })
+    }
+
+    /// What v1beta serves of each transaction of `block` that the redeemer check judges.
+    fn served(block: &MultiEraBlock) -> Vec<ServedRedeemers> {
+        let mapped = Mapper::new(NoLedger).map_block(block);
+        mapped
+            .body
+            .into_iter()
+            .flat_map(|b| b.tx)
+            .map(|t| {
+                let collateral = t.collateral.clone().unwrap_or_default().collateral;
+                let mut attached = Vec::new();
+                for (site, inputs) in [
+                    ("input", &t.inputs),
+                    ("reference input", &t.reference_inputs),
+                    ("collateral input", &collateral),
+                ] {
+                    attached.extend(
+                        inputs
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, x)| attached_at(site, i, &x.redeemer)),
+                    );
+                }
+                attached.extend(
+                    t.withdrawals
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, x)| attached_at("withdrawal", i, &x.redeemer)),
+                );
+                attached.extend(
+                    t.certificates
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, x)| attached_at("certificate", i, &x.redeemer)),
+                );
+                ServedRedeemers {
+                    hash: t.hash.to_vec(),
+                    witness_set: Some(
+                        t.witnesses
+                            .iter()
+                            .flat_map(|w| &w.redeemers)
+                            .map(|r| r.original_cbor.to_vec())
+                            .collect(),
+                    ),
+                    attached,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn u5c_serves_the_redeemer_bytes_the_block_writes() {
+        let (differences, judged) = schema_redeemer_differences(served);
+        eprintln!("{judged:?}");
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
+        let kinds: Vec<&str> = judged
+            .iter()
+            .filter(|(_, n)| **n > 0)
+            .map(|(kind, _)| kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["certificate", "input", "withdrawal", "witness set"]);
+    }
 }

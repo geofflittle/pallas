@@ -68,8 +68,21 @@ impl Comparison {
     }
 }
 
-/// Each compared key of a node view beside the value `render` gives it, panicking on a view key neither list names.
-fn compare_with(view: &Value, render: impl Fn(&str) -> Value) -> Vec<Comparison> {
+/// The compared keys a schema holds, which are those its list of unheld keys leaves out.
+fn held_keys(unheld: &[(&str, &str)]) -> Vec<&'static str> {
+    COMPARED
+        .into_iter()
+        .filter(|key| !unheld.iter().any(|(k, _)| k == key))
+        .collect()
+}
+
+/// Each compared key a schema holds beside the node's value, reduced by `held` to what the schema can hold, and the value `render` gives it, panicking on a view key neither list names.
+fn compare_with(
+    view: &Value,
+    unheld: &[(&str, &str)],
+    held: fn(&str, Value) -> Value,
+    render: impl Fn(&str) -> Value,
+) -> Vec<Comparison> {
     let view = view.as_object().expect("a view is a JSON object");
     for key in view.keys() {
         assert!(
@@ -77,19 +90,88 @@ fn compare_with(view: &Value, render: impl Fn(&str) -> Value) -> Vec<Comparison>
             "the view key {key} is in neither the compared nor the unjudged list"
         );
     }
-    COMPARED
-        .iter()
-        .map(|&key| {
+    held_keys(unheld)
+        .into_iter()
+        .map(|key| {
             let node = view
                 .get(key)
                 .unwrap_or_else(|| panic!("the view lacks the key {key}"));
             Comparison {
                 key,
-                node: floats(&node_value(key, node)),
+                node: floats(&held(key, node_value(key, node))),
                 u5c: render(key),
             }
         })
         .collect()
+}
+
+/// The view names of the parameters the `PParams` message of the schemas before v1 holds.
+const BEFORE_V1_PARAMETERS: [&str; 30] = [
+    "txFeePerByte",
+    "txFeeFixed",
+    "maxBlockBodySize",
+    "maxTxSize",
+    "maxBlockHeaderSize",
+    "stakeAddressDeposit",
+    "stakePoolDeposit",
+    "poolRetireMaxEpoch",
+    "stakePoolTargetNum",
+    "poolPledgeInfluence",
+    "monetaryExpansion",
+    "treasuryCut",
+    "minPoolCost",
+    "utxoCostPerByte",
+    "costModels",
+    "executionUnitPrices",
+    "maxTxExecutionUnits",
+    "maxBlockExecutionUnits",
+    "maxValueSize",
+    "collateralPercentage",
+    "maxCollateralInputs",
+    "poolVotingThresholds",
+    "dRepVotingThresholds",
+    "committeeMinSize",
+    "committeeMaxTermLength",
+    "govActionLifetime",
+    "govActionDeposit",
+    "dRepDeposit",
+    "dRepActivity",
+    "minFeeRefScriptCostPerByte",
+];
+
+/// The parameters of a view's parameter change that the schemas before v1 hold.
+fn before_v1_parameters(parameters: Map<String, Value>) -> Map<String, Value> {
+    parameters
+        .into_iter()
+        .filter(|(name, _)| BEFORE_V1_PARAMETERS.contains(&name.as_str()))
+        .collect()
+}
+
+/// The node's value for one key reduced to what the schemas before v1 hold, which lack a pool BLS key and every parameter after the DRep inactivity period.
+fn before_v1_value(key: &str, mut value: Value) -> Value {
+    match key {
+        "certificates" => {
+            for c in value.as_array_mut().into_iter().flatten() {
+                if let Some(p) = c.pointer_mut("/Pool registration/pool params/blsKey") {
+                    *p = Value::Null;
+                }
+            }
+        }
+        "governance actions" => {
+            for p in value.as_array_mut().into_iter().flatten() {
+                let action = &mut p["governance action"];
+                if action["tag"] == "ParameterChange" {
+                    let parameters = &mut action["contents"][1];
+                    *parameters = match parameters.take() {
+                        Value::Object(m) => Value::Object(before_v1_parameters(m)),
+                        other => panic!("the view parameters are {other}"),
+                    };
+                }
+            }
+        }
+        _ => {}
+    }
+    value
 }
 
 /// The parameters of a parameter change proposal the view prints, panicking on a form other than a map.
@@ -378,15 +460,15 @@ macro_rules! renderer {
     () => {
         /// Each compared key of a node view beside its rendering from the u5c transaction, panicking on a view key neither list names.
         pub fn compare(view: &Value, tx: &u5c::Tx) -> Vec<Comparison> {
-            compare_with(view, |key| render(key, tx))
+            compare_with(view, &UNHELD, held, |key| render(key, tx))
         }
 
-        /// The value a u5c transaction that holds no field renders for each compared key.
+        /// The value a u5c transaction that holds no field renders for each compared key the schema holds.
         pub fn empty() -> Vec<Comparison> {
             let tx = blank();
-            COMPARED
-                .iter()
-                .map(|&key| Comparison {
+            held_keys(&UNHELD)
+                .into_iter()
+                .map(|key| Comparison {
                     key,
                     node: Value::Null,
                     u5c: render(key, &tx),
@@ -413,7 +495,7 @@ macro_rules! renderer {
                         Value::Object(m) => m.clone(),
                         _ => Map::new(),
                     };
-                    (node_parameters(p), u5c)
+                    (held_parameters(node_parameters(p)), u5c)
                 })
                 .collect()
         }
@@ -921,4 +1003,189 @@ macro_rules! renderer {
     };
 }
 
+/// Defines the rendering parts that v1beta and the schemas after it share.
+macro_rules! since_v1beta_renderer {
+    () => {
+        fn held_quantity(x: &u5c::Asset) -> u64 {
+            natural(x.quantity.as_ref())
+        }
+
+        fn minted(x: &u5c::Asset) -> i64 {
+            quantity(x.quantity.as_ref())
+        }
+
+        fn served_redeemers(c: &Common) -> Vec<&u5c::Redeemer> {
+            c.witnesses.iter().flat_map(|w| &w.redeemers).collect()
+        }
+
+        fn votes(c: &Common) -> Value {
+            Value::Object(
+                c.votes
+                    .iter()
+                    .map(|v| {
+                        let votes: Map<String, Value> = v
+                            .votes
+                            .iter()
+                            .map(|p| {
+                                let id = p.gov_action_id.as_ref().expect("a voted action id");
+                                let decision = match p.vote {
+                                    1 => "VoteNo",
+                                    2 => "VoteYes",
+                                    3 => "Abstain",
+                                    other => panic!("the u5c vote {other}"),
+                                };
+                                (
+                                    format!(
+                                        "{}#{}",
+                                        hex::encode(&id.transaction_id),
+                                        id.governance_action_index
+                                    ),
+                                    json!({"anchor": anchor(p.anchor.as_ref()), "decision": decision}),
+                                )
+                            })
+                            .collect();
+                        (voter(v.voter.as_ref()), Value::Object(votes))
+                    })
+                    .collect(),
+            )
+        }
+
+        fn voter(v: Option<&u5c::voter_votes::Voter>) -> String {
+            use u5c::voter_votes::Voter as V;
+            match v.expect("a voter") {
+                V::ConstitutionalCommittee(c) => format!("committee-{}", credential_key(Some(c))),
+                V::Drep(c) => format!("drep-{}", credential_key(Some(c))),
+                V::Spo(h) => format!("stakepool-keyHash-{}", hex::encode(h)),
+            }
+        }
+    };
+}
+
+/// Defines the rendering parts that the schemas before v1 share.
+macro_rules! before_v1_renderer {
+    () => {
+        type Common = u5c::Tx;
+
+        fn common(tx: &u5c::Tx) -> &u5c::Tx {
+            tx
+        }
+
+        fn blank() -> u5c::Tx {
+            u5c::Tx::default()
+        }
+
+        /// A validity bound, which these schemas hold as zero when the transaction sets none.
+        fn bound(slot: u64) -> Option<u64> {
+            (slot != 0).then_some(slot)
+        }
+
+        fn bls_key(_: &u5c::PoolRegistrationCert) -> Value {
+            Value::Null
+        }
+
+        fn held_parameters(parameters: Map<String, Value>) -> Map<String, Value> {
+            before_v1_parameters(parameters)
+        }
+
+        /// The parameters an update sets, under the names the view prints, with a scalar at its proto3 zero read as unset.
+        fn parameters(p: u5c::PParams) -> Value {
+            let u5c::PParams {
+                coins_per_utxo_byte,
+                max_tx_size,
+                min_fee_coefficient,
+                min_fee_constant,
+                max_block_body_size,
+                max_block_header_size,
+                stake_key_deposit,
+                pool_deposit,
+                pool_retirement_epoch_bound,
+                desired_number_of_pools,
+                pool_influence,
+                monetary_expansion,
+                treasury_expansion,
+                min_pool_cost,
+                protocol_version,
+                max_value_size,
+                collateral_percentage,
+                max_collateral_inputs,
+                cost_models: models,
+                prices: unit_prices,
+                max_execution_units_per_transaction,
+                max_execution_units_per_block,
+                min_fee_script_ref_cost_per_byte,
+                pool_voting_thresholds,
+                drep_voting_thresholds,
+                min_committee_size,
+                committee_term_limit,
+                governance_action_validity_period,
+                governance_action_deposit,
+                drep_deposit,
+                drep_inactivity_period,
+            } = p;
+            if let Some(v) = protocol_version {
+                panic!("no view form seen for the protocol version {v:?}");
+            }
+            let coin = |c: u5c::BigInt| json!(natural(Some(&c)));
+            let fraction = |r: u5c::RationalNumber| ratio(&r);
+            let number = |n: u64| (n != 0).then(|| json!(n));
+            let mut out = Map::new();
+            let mut set = |name: &str, value: Option<Value>| {
+                if let Some(value) = value {
+                    out.insert(name.into(), value);
+                }
+            };
+            set("txFeePerByte", min_fee_coefficient.map(coin));
+            set("txFeeFixed", min_fee_constant.map(coin));
+            set("maxBlockBodySize", number(max_block_body_size));
+            set("maxTxSize", number(max_tx_size));
+            set("maxBlockHeaderSize", number(max_block_header_size));
+            set("stakeAddressDeposit", stake_key_deposit.map(coin));
+            set("stakePoolDeposit", pool_deposit.map(coin));
+            set("poolRetireMaxEpoch", number(pool_retirement_epoch_bound));
+            set("stakePoolTargetNum", number(desired_number_of_pools));
+            set("poolPledgeInfluence", pool_influence.map(fraction));
+            set("monetaryExpansion", monetary_expansion.map(fraction));
+            set("treasuryCut", treasury_expansion.map(fraction));
+            set("minPoolCost", min_pool_cost.map(coin));
+            set("utxoCostPerByte", coins_per_utxo_byte.map(coin));
+            set("costModels", models.map(cost_models));
+            set("executionUnitPrices", unit_prices.map(prices));
+            set(
+                "maxTxExecutionUnits",
+                max_execution_units_per_transaction.map(units),
+            );
+            set(
+                "maxBlockExecutionUnits",
+                max_execution_units_per_block.map(units),
+            );
+            set("maxValueSize", number(max_value_size));
+            set("collateralPercentage", number(collateral_percentage));
+            set("maxCollateralInputs", number(max_collateral_inputs));
+            set(
+                "poolVotingThresholds",
+                pool_voting_thresholds.map(|t| thresholds(&POOL_THRESHOLDS, t)),
+            );
+            set(
+                "dRepVotingThresholds",
+                drep_voting_thresholds.map(|t| thresholds(&DREP_THRESHOLDS, t)),
+            );
+            set("committeeMinSize", number(min_committee_size.into()));
+            set("committeeMaxTermLength", number(committee_term_limit));
+            set(
+                "govActionLifetime",
+                number(governance_action_validity_period),
+            );
+            set("govActionDeposit", governance_action_deposit.map(coin));
+            set("dRepDeposit", drep_deposit.map(coin));
+            set("dRepActivity", number(drep_inactivity_period));
+            set(
+                "minFeeRefScriptCostPerByte",
+                min_fee_script_ref_cost_per_byte.map(fraction),
+            );
+            Value::Object(out)
+        }
+    };
+}
+
 pub mod v1;
+pub mod v1beta;

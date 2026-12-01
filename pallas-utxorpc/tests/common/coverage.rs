@@ -6,7 +6,7 @@ use pallas_codec::minicbor::data::Type;
 use pallas_crypto::hash::Hasher;
 use pallas_utxorpc::v1::spec::cardano as u5c;
 
-use super::effects::natural;
+use super::values::natural;
 
 /// A map key or array position of a Dijkstra block that the source can hold.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

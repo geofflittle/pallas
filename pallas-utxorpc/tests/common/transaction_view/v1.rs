@@ -6,9 +6,11 @@ use pallas_addresses::Address;
 use pallas_utxorpc::v1::spec::cardano as u5c;
 
 use super::super::common;
-use super::super::effects::natural;
-use super::super::values::u5c_datum;
+use super::super::values::{natural, u5c_datum};
 use super::*;
+
+/// The compared keys v1 does not hold, each beside the reason.
+pub const UNHELD: [(&str, &str); 0] = [];
 
 type Common = u5c::TxCommon;
 
@@ -19,20 +21,16 @@ fn blank() -> u5c::Tx {
     }
 }
 
+fn held(_: &str, value: Value) -> Value {
+    value
+}
+
+fn held_parameters(parameters: Map<String, Value>) -> Map<String, Value> {
+    parameters
+}
+
 fn bound(slot: Option<u64>) -> Option<u64> {
     slot
-}
-
-fn held_quantity(x: &u5c::Asset) -> u64 {
-    natural(x.quantity.as_ref())
-}
-
-fn minted(x: &u5c::Asset) -> i64 {
-    quantity(x.quantity.as_ref())
-}
-
-fn served_redeemers(c: &Common) -> Vec<&u5c::Redeemer> {
-    c.witnesses.iter().flat_map(|w| &w.redeemers).collect()
 }
 
 fn bls_key(p: &u5c::PoolRegistrationCert) -> Value {
@@ -45,50 +43,13 @@ fn bls_key(p: &u5c::PoolRegistrationCert) -> Value {
 /// Renders the compared keys that only some schemas hold.
 fn render_other(key: &str, c: &Common) -> Value {
     match key {
-        "voters" => Value::Object(
-            c.votes
-                .iter()
-                .map(|v| {
-                    let votes: Map<String, Value> = v
-                        .votes
-                        .iter()
-                        .map(|p| {
-                            let id = p.gov_action_id.as_ref().expect("a voted action id");
-                            let decision = match p.vote {
-                                1 => "VoteNo",
-                                2 => "VoteYes",
-                                3 => "Abstain",
-                                other => panic!("the u5c vote {other}"),
-                            };
-                            (
-                                format!(
-                                    "{}#{}",
-                                    hex::encode(&id.transaction_id),
-                                    id.governance_action_index
-                                ),
-                                json!({"anchor": anchor(p.anchor.as_ref()), "decision": decision}),
-                            )
-                        })
-                        .collect();
-                    (voter(v.voter.as_ref()), Value::Object(votes))
-                })
-                .collect(),
-        ),
+        "voters" => votes(c),
         "currentTreasuryValue" => match &c.treasury_value {
             Some(v) => json!(natural(Some(v))),
             None => Value::Null,
         },
         "treasuryDonation" => json!(natural(c.treasury_donation.as_ref())),
         other => panic!("no rendering for the view key {other}"),
-    }
-}
-
-fn voter(v: Option<&u5c::voter_votes::Voter>) -> String {
-    use u5c::voter_votes::Voter as V;
-    match v.expect("a voter") {
-        V::ConstitutionalCommittee(c) => format!("committee-{}", credential_key(Some(c))),
-        V::Drep(c) => format!("drep-{}", credential_key(Some(c))),
-        V::Spo(h) => format!("stakepool-keyHash-{}", hex::encode(h)),
     }
 }
 
@@ -309,3 +270,4 @@ fn parameters(u: u5c::PParamsUpdate) -> Value {
 }
 
 renderer!();
+since_v1beta_renderer!();

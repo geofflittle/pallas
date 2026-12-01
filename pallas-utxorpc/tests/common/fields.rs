@@ -8,8 +8,8 @@ use pallas_validate::utils::{ConwayProtParams, DijkstraProtParams};
 use serde_json::{Value, json};
 
 use super::common;
-use super::effects::natural;
 use super::node::Pool;
+use super::values::natural;
 
 /// One transaction id the node reported for a chain case.
 #[derive(Clone, Debug)]
