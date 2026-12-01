@@ -235,6 +235,99 @@ mod conway_tests {
         }
     }
 
+    #[cfg(feature = "phase2")]
+    #[test]
+    // Transaction hash:
+    // c89ae560d5592d56aa11f795ecd6fa3f98676181fcdc2716295d68032d8c36aa
+    fn successful_mainnet_tx_with_script_withdrawal_evaluates() {
+        use pallas_primitives::conway::RedeemerTag;
+        use pallas_validate::utils::{EraCbor, TxoRef, UtxoMap};
+
+        let tx_bytes = cbor_to_bytes(include_str!("../../test_data/conway1.tx"));
+        let tx = MultiEraTx::decode(&tx_bytes).unwrap();
+        assert_eq!(
+            tx.hash().to_string(),
+            "c89ae560d5592d56aa11f795ecd6fa3f98676181fcdc2716295d68032d8c36aa"
+        );
+
+        let producer_bytes: Vec<(&str, Vec<u8>)> = [
+            (
+                "14f21123920de0ab51306f060daf332b2bc3daeba0a5933616cfd0a6fa05d57f",
+                include_str!(
+                    "../../test_data/conway1-inputs/14f21123920de0ab51306f060daf332b2bc3daeba0a5933616cfd0a6fa05d57f.tx"
+                ),
+            ),
+            (
+                "455363dd5e1a5b321908bb7ff6840c4a6c35d1d6b83eec5b2164ec741f5f7bac",
+                include_str!(
+                    "../../test_data/conway1-inputs/455363dd5e1a5b321908bb7ff6840c4a6c35d1d6b83eec5b2164ec741f5f7bac.tx"
+                ),
+            ),
+            (
+                "b91eda29d145ab6c0bc0d6b7093cb24b131440b7b015033205476f39c690a51f",
+                include_str!(
+                    "../../test_data/conway1-inputs/b91eda29d145ab6c0bc0d6b7093cb24b131440b7b015033205476f39c690a51f.tx"
+                ),
+            ),
+            (
+                "c4a540ac2e06c217dd4fb3f39ca3863da394ba134677dafa9b98830ca71d584d",
+                include_str!(
+                    "../../test_data/conway1-inputs/c4a540ac2e06c217dd4fb3f39ca3863da394ba134677dafa9b98830ca71d584d.tx"
+                ),
+            ),
+        ]
+        .into_iter()
+        .map(|(hash, hex)| (hash, cbor_to_bytes(hex)))
+        .collect();
+        let producers: Vec<MultiEraTx> = producer_bytes
+            .iter()
+            .map(|(hash, bytes)| {
+                let producer = MultiEraTx::decode(bytes).unwrap();
+                assert_eq!(producer.hash().to_string(), *hash);
+                producer
+            })
+            .collect();
+
+        let mut utxos = UtxoMap::new();
+        for input in tx.inputs().iter().chain(tx.reference_inputs().iter()) {
+            let producer = producers
+                .iter()
+                .find(|producer| producer.hash() == *input.hash())
+                .expect("every spent and referenced output has its producing transaction");
+            let output = producer
+                .output_at(input.index() as usize)
+                .expect("the producing transaction holds the referenced output");
+            utxos.insert(TxoRef::from(input), EraCbor::from(output));
+        }
+
+        // Mainnet ran protocol version 9.0 in epoch 516, which holds this transaction.
+        let pparams = MultiEraProtocolParameters::Conway(ConwayProtParams {
+            protocol_version: (9, 0),
+            ..mk_mainnet_params_epoch_380()
+        });
+
+        let results = pallas_validate::phase2::tx::eval_tx(
+            &tx,
+            &pparams,
+            &utxos,
+            &pallas_validate::phase2::script_context::SlotConfig::default(),
+        )
+        .unwrap();
+
+        let outcomes: Vec<_> = results
+            .iter()
+            .map(|result| (result.tag, result.index, result.success))
+            .collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                (RedeemerTag::Spend, 0, true),
+                (RedeemerTag::Spend, 1, true),
+                (RedeemerTag::Reward, 0, true),
+            ]
+        );
+    }
+
     #[test]
     // Same as successful_mainnet_tx, except that all inputs are removed.
     fn empty_ins() {
