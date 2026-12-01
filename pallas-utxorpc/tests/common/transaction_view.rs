@@ -91,7 +91,7 @@ pub fn compare(view: &Value, tx: &u5c::Tx) -> Vec<Comparison> {
                 .unwrap_or_else(|| panic!("the view lacks the key {key}"));
             Comparison {
                 key,
-                node: node_value(key, node),
+                node: floats(&node_value(key, node)),
                 u5c: render(key, tx),
             }
         })
@@ -147,12 +147,35 @@ fn node_value(key: &str, value: &Value) -> Value {
                 .unwrap_or_else(|| panic!("the view {key} are a list"))
                 .clone(),
         ),
+        "outputs" => Value::Array(
+            value
+                .as_array()
+                .expect("the view outputs are a list")
+                .iter()
+                .map(node_output)
+                .collect(),
+        ),
+        "return collateral" => node_output(value),
         "auxiliary scripts" => match value {
             Value::Null => Value::Null,
             Value::String(shown) => node_scripts(shown),
             other => panic!("the view auxiliary scripts are {other}"),
         },
         _ => value.clone(),
+    }
+}
+
+/// A view value with each number written with a fraction or an exponent read as the nearest f64.
+fn floats(value: &Value) -> Value {
+    match value {
+        Value::Number(n) if n.to_string().contains(['.', 'e', 'E']) => {
+            json!(n.as_f64().expect("a number"))
+        }
+        Value::Array(items) => Value::Array(items.iter().map(floats).collect()),
+        Value::Object(fields) => {
+            Value::Object(fields.iter().map(|(k, v)| (k.clone(), floats(v))).collect())
+        }
+        other => other.clone(),
     }
 }
 
@@ -361,9 +384,62 @@ fn output(o: &u5c::TxOutput) -> Value {
 fn datum(d: Option<&u5c::Datum>) -> Value {
     match d {
         None => Value::Null,
-        Some(d) if d.hash.is_empty() && d.payload.is_none() => Value::Null,
+        Some(u5c::Datum {
+            payload: Some(p), ..
+        }) => data(&mut u5c_datum(p).iter()),
+        Some(d) if d.hash.is_empty() => Value::Null,
         Some(d) => panic!("no view form seen for the datum {d:?}"),
     }
+}
+
+/// The detailed schema JSON of the datum whose preorder tokens follow, panicking on a form no view shows.
+fn data(tokens: &mut std::slice::Iter<Token>) -> Value {
+    match tokens.next().expect("a datum token") {
+        Token::Array(n) => json!({"list": (0..*n).map(|_| data(tokens)).collect::<Vec<_>>()}),
+        Token::Integer { negative, n } => json!({"int": number(&signed(*negative, n).to_string())}),
+        other => panic!("no view form seen for the datum token {other:?}"),
+    }
+}
+
+/// The JSON number whose text is the decimal integer `text`.
+fn number(text: &str) -> Value {
+    Value::Number(text.parse().expect("a decimal integer"))
+}
+
+/// A view datum with each number written as its decimal integer, panicking on a number with a fraction.
+fn exact(value: &Value) -> Value {
+    match value {
+        Value::Number(n) => {
+            let text = n.to_string();
+            let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((&text, "0"));
+            let exponent: usize = exponent
+                .trim_start_matches('+')
+                .parse()
+                .unwrap_or_else(|_| panic!("the datum number {text} has a negative exponent"));
+            let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let fraction = fraction.trim_end_matches('0');
+            let zeros = exponent
+                .checked_sub(fraction.len())
+                .unwrap_or_else(|| panic!("the datum number {text} is not an integer"));
+            let digits = format!("{whole}{fraction}{}", "0".repeat(zeros));
+            let v: i128 = digits.parse().expect("an integer within i128");
+            number(&v.to_string())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(exact).collect()),
+        Value::Object(fields) => {
+            Value::Object(fields.iter().map(|(k, v)| (k.clone(), exact(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// An output of the view with its datum numbers written as decimal integers.
+fn node_output(o: &Value) -> Value {
+    let mut o = o.clone();
+    if let Some(d) = o.get_mut("datum") {
+        *d = exact(d);
+    }
+    o
 }
 
 fn quantity(x: Option<&u5c::BigInt>) -> i64 {
@@ -807,17 +883,19 @@ fn shown(tokens: &mut std::slice::Iter<Token>) -> String {
             items(tokens, n, |t| format!("({},{})", shown(t), shown(t)))
         ),
         Token::Array(n) => format!("List [{}]", items(tokens, n, shown)),
-        Token::Integer { negative, n } => {
-            assert!(n.len() < 16, "an integer beyond i128");
-            let v = n.iter().fold(0i128, |acc, b| (acc << 8) | i128::from(*b));
-            if negative {
-                format!("I ({})", -1 - v)
-            } else {
-                format!("I {v}")
-            }
-        }
+        Token::Integer { negative, n } => match signed(negative, &n) {
+            v if v < 0 => format!("I ({v})"),
+            v => format!("I {v}"),
+        },
         other => panic!("no view form seen for the datum token {other:?}"),
     }
+}
+
+/// The value of a datum integer token, panicking beyond `i128`.
+fn signed(negative: bool, n: &[u8]) -> i128 {
+    assert!(n.len() < 16, "an integer beyond i128");
+    let v = n.iter().fold(0i128, |acc, b| (acc << 8) | i128::from(*b));
+    if negative { -1 - v } else { v }
 }
 
 fn items(

@@ -363,6 +363,35 @@ second build writes the same bytes. The two are `ed4ef274...`, which proposes
 every governance action kind with every optional field, and `d781151a...`,
 which proposes them with none, and each has a view beside the eleven.
 
+`8dabeaf7...` spends a PlutusV3 script input with a redeemer, and pays an
+output with an inline datum, each the list 0, 2^63 - 1, 2^63, 2^64 - 1, -1,
+-2^63, -2^63 - 1, -2^64 and 2^119 + 1, so it holds both ends of CBOR major
+types 0 and 1 and a tag 2 bignum. The rc-2026w45 cli refuses
+`protocol-parameters.json` for `build-raw` without eight keys the chain of
+2026-09-07 did not have, so the commands add them. From `test_data/musashi`,
+with `image` the node image of the view commands below, they write the
+transaction file and its view:
+
+```sh
+w=$(mktemp -d)
+cli() { docker run --rm --network none --user "$(id -u):$(id -g)" -v "$w:/w" -w /w --entrypoint cardano-cli "$image" "$@"; }
+echo '{"type":"PlutusScriptV3","description":"","cborHex":"46450101002499"}' >"$w/s.plutus"
+echo '{"list":[{"int":0},{"int":9223372036854775807},{"int":9223372036854775808},{"int":18446744073709551615},{"int":-1},{"int":-9223372036854775808},{"int":-9223372036854775809},{"int":-18446744073709551616},{"int":664613997892457936451903530140172289}]}' >"$w/edges.json"
+jq '. + {perasMinCandidateBlockAge: 30, perasHealingFactor: 1, perasCertBoost: 5, perasTargetCommitteeSize: 10, perasBootstrapRound: null, perasQuorumThresholdSafetyMargin: 0.1, refInputsCostPerMultiAssetPolicy: 0, refInputsCostPerDatumByte: 0}' protocol-parameters.json >"$w/pp.json"
+cli address build --payment-script-file s.plutus --testnet-magic 164 --out-file s.addr
+cli dijkstra transaction build-raw \
+  --tx-in 0202020202020202020202020202020202020202020202020202020202020202#0 \
+  --tx-in-script-file s.plutus --tx-in-inline-datum-present \
+  --tx-in-redeemer-file edges.json --tx-in-execution-units '(1000,2000)' \
+  --tx-in-collateral 0303030303030303030303030303030303030303030303030303030303030303#0 \
+  --tx-out "$(cat "$w/s.addr")+5000000" --tx-out-inline-datum-file edges.json \
+  --protocol-params-file pp.json --fee 1000000 --out-file edges.tx
+id=$(cli latest transaction txid --tx-file edges.tx | jq -r .txhash)
+jq -r .cborHex "$w/edges.tx" | tr -d '\n' >"transactions/$id.tx"
+cli debug transaction view --output-json --tx-file edges.tx >"views/$id.json"
+rm -r "$w"
+```
+
 Each view's transaction is the block transaction at the given byte offset and
 length of a block file, without its validity flag, or a transaction file. A
 block transaction is `[body, witness set, auxiliary data, validity flag]` and
@@ -391,6 +420,7 @@ rm -r "$tx"
 | 4c404fe5fc51fabda3e2dd0b17e7cf23b615a1e76f0f64c198a70337a70b077a | blocks/142022.block | 3505 | 3131 |
 | 794037555a13af0b81102723df3923f41c08fd0c3647f8ab9c6b99acfb026400 | blocks/142088.block | 272645 | 3140 |
 | 79d792eaddf49c8dedd72025666bae09f7ea1708cb42e3361b1d4b65647ec734 | blocks/142022.block | 61388 | 4333 |
+| 8dabeaf73732abb9c9cd3f7e458ddc7151fdee72f84e853e0caaff96ea9c1ed9 | transactions/8dabeaf73732abb9c9cd3f7e458ddc7151fdee72f84e853e0caaff96ea9c1ed9.tx | | |
 | 92d226e58887a1324265d53313a902f8bdb6259c9a85c9bc2e9bf7409c576322 | blocks/168545.block | 864 | 294 |
 | 9bfad6d0ff711e1943efdd5c283076ea805a6697c465522e4672fdef4e131b91 | blocks/168534.block | 864 | 778 |
 | b7ec11b82781208b9c5e72f77720df3f6e8012e65e5a20d77850791e54d35413 | blocks/168535.block | 864 | 395 |

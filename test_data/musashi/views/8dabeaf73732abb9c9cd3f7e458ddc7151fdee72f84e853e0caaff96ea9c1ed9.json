@@ -1,0 +1,97 @@
+{
+    "auxiliary scripts": null,
+    "certificates": null,
+    "collateral inputs": [
+        "0303030303030303030303030303030303030303030303030303030303030303#0"
+    ],
+    "currentTreasuryValue": null,
+    "datums": [],
+    "era": "Dijkstra",
+    "fee": "1000000 Lovelace",
+    "governance actions": [],
+    "inputs": [
+        "0202020202020202020202020202020202020202020202020202020202020202#0"
+    ],
+    "metadata": null,
+    "mint": null,
+    "outputs": [
+        {
+            "address": "addr_test1wqvxuvh64q9zdqgrjt76d42eclk5wgdxtnsun4808cwg0dqxy2mj0",
+            "address era": "Shelley",
+            "amount": {
+                "lovelace": 5000000
+            },
+            "datum": {
+                "list": [
+                    {
+                        "int": 0
+                    },
+                    {
+                        "int": 9223372036854775807
+                    },
+                    {
+                        "int": 9223372036854775808
+                    },
+                    {
+                        "int": 1.8446744073709551615e19
+                    },
+                    {
+                        "int": -1
+                    },
+                    {
+                        "int": -9223372036854775808
+                    },
+                    {
+                        "int": -9223372036854775809
+                    },
+                    {
+                        "int": -1.8446744073709551616e19
+                    },
+                    {
+                        "int": 6.64613997892457936451903530140172289e35
+                    }
+                ]
+            },
+            "network": "Testnet",
+            "payment credential script hash": "186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4",
+            "reference script": null,
+            "stake reference": null
+        }
+    ],
+    "redeemers": [
+        {
+            "purpose": {
+                "spending script witnessed input": "0202020202020202020202020202020202020202020202020202020202020202#0"
+            },
+            "redeemer": {
+                "data": "List [I 0,I 9223372036854775807,I 9223372036854775808,I 18446744073709551615,I (-1),I (-9223372036854775808),I (-9223372036854775809),I (-18446744073709551616),I 664613997892457936451903530140172289]",
+                "execution units": {
+                    "memory": 2000,
+                    "steps": 1000
+                }
+            }
+        }
+    ],
+    "reference inputs": [],
+    "required signers (payment key hashes needed for scripts)": null,
+    "return collateral": null,
+    "scripts": [
+        {
+            "script data": {
+                "plutus version": "PlutusV3",
+                "script": "46450101002499",
+                "type": "plutus"
+            },
+            "script hash": "186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4"
+        }
+    ],
+    "total collateral": null,
+    "treasuryDonation": 0,
+    "validity range": {
+        "lower bound": null,
+        "upper bound": null
+    },
+    "voters": {},
+    "withdrawals": null,
+    "witnesses": []
+}
