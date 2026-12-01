@@ -318,7 +318,15 @@ with pallas.
 
 `musashi/` holds what the `pallas-utxorpc` tests compare the v1 mapping
 against: blocks the Musashi node served, the views `cardano-cli` printed of
-their transactions, and the node's protocol parameters.
+their transactions, and the node's protocol parameters. The views and the
+parameters are the output of this release:
+
+| | |
+| --- | --- |
+| node release | ouroboros-leios `rc-2026w47`, cardano-node rev `b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13` |
+| image | `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd` |
+| cli commit | `05b6d649ec02b223651ad2470b82891b53eb89fe`, the cardano-cli that node pins |
+| ledger commit | `9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c`, the ledger that node pins |
 
 `musashi/blocks/<block>.block` is lowercase hex of one block as the Musashi
 node's local ChainSync sent it, wrapper and all, no trailing newline. A
@@ -366,18 +374,16 @@ which proposes them with none, and each has a view beside the eleven.
 `8dabeaf7...` spends a PlutusV3 script input with a redeemer, and pays an
 output with an inline datum, each the list 0, 2^63 - 1, 2^63, 2^64 - 1, -1,
 -2^63, -2^63 - 1, -2^64 and 2^119 + 1, so it holds both ends of CBOR major
-types 0 and 1 and a tag 2 bignum. The rc-2026w45 cli refuses
-`protocol-parameters.json` for `build-raw` without eight keys the chain of
-2026-09-07 did not have, so the commands add them. From `test_data/musashi`,
-with `image` the node image of the view commands below, they write the
-transaction file and its view:
+types 0 and 1 and a tag 2 bignum. From `test_data/musashi`, with `image` the
+node image of the view commands below, they write the transaction file and its
+view:
 
 ```sh
 w=$(mktemp -d)
 cli() { docker run --rm --network none --user "$(id -u):$(id -g)" -v "$w:/w" -w /w --entrypoint cardano-cli "$image" "$@"; }
 echo '{"type":"PlutusScriptV3","description":"","cborHex":"46450101002499"}' >"$w/s.plutus"
 echo '{"list":[{"int":0},{"int":9223372036854775807},{"int":9223372036854775808},{"int":18446744073709551615},{"int":-1},{"int":-9223372036854775808},{"int":-9223372036854775809},{"int":-18446744073709551616},{"int":664613997892457936451903530140172289}]}' >"$w/edges.json"
-jq '. + {perasMinCandidateBlockAge: 30, perasHealingFactor: 1, perasCertBoost: 5, perasTargetCommitteeSize: 10, perasBootstrapRound: null, perasQuorumThresholdSafetyMargin: 0.1, refInputsCostPerMultiAssetPolicy: 0, refInputsCostPerDatumByte: 0}' protocol-parameters.json >"$w/pp.json"
+cp protocol-parameters.json "$w/pp.json"
 cli address build --payment-script-file s.plutus --testnet-magic 164 --out-file s.addr
 cli dijkstra transaction build-raw \
   --tx-in 0202020202020202020202020202020202020202020202020202020202020202#0 \
@@ -396,9 +402,9 @@ rm -r "$w"
 Dijkstra `protocol_param_update` rule, and
 `musashi/conway-transactions/10e45f3c...` is the same form of a Conway
 transaction whose proposal sets each of the 30 keys of the Conway rule. Each
-key holds a value no other key holds. The rc-2026w45 cli has no flags for keys
+key holds a value no other key holds. The rc-2026w47 cli has no flags for keys
 38, 39 and 49 to 56, so the IntersectMBO release of cardano-cli 11.7.0.0 writes
-the Dijkstra proposal. The rc-2026w45 cli writes the Conway proposal, builds
+the Dijkstra proposal. The rc-2026w47 cli writes the Conway proposal, builds
 both transactions and prints both views, so a view is the node's reading of
 each key. Only the download needs the network. From `test_data/musashi`, with
 `image` the node image of the view commands below, they write the two
@@ -473,7 +479,7 @@ block transaction is `[body, witness set, auxiliary data, validity flag]` and
 the cli reads `[body, witness set, auxiliary data]`, so the commands below drop
 its first and last byte and write the array head `83`. From
 `test_data/musashi`, with `id`, `file`, `offset` and `bytes` set from a row of
-the table, they write that row's view with the cardano-cli of the rc-2026w45
+the table, they write that row's view with the cardano-cli of the rc-2026w47
 node image:
 
 ```sh
@@ -484,7 +490,7 @@ if [ -n "$offset" ]; then
 fi
 printf '{"type":"Tx DijkstraEra","description":"","cborHex":"%s"}' "$hex" >"$tx/tx.json"
 docker run --rm --network none -v "$tx:/tx:ro" --entrypoint cardano-cli \
-  ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:8e26644abc1eee855c7dcd47dd62ae1641a69fb134c9832fde491be779431841 \
+  ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd \
   debug transaction view --output-json --tx-file /tx/tx.json >"views/$id.json"
 rm -r "$tx"
 ```
@@ -506,9 +512,16 @@ rm -r "$tx"
 | ed4ef2749cf65cbcae080bebce461a2c04edb55b23da3bb71a68cbe21370d0ce | transactions/ed4ef2749cf65cbcae080bebce461a2c04edb55b23da3bb71a68cbe21370d0ce.tx | | |
 | f527628c1e06f9d77e2df0f85b567b9427e5b4b5cb2dfa6160cf364cefebc336 | blocks/168530.block | 864 | 680 |
 
-`musashi/protocol-parameters.json` is `cardano-cli dijkstra query
-protocol-parameters --output-json` from the chain that started 2026-09-07.
-That chain was respun on 2026-10-18, so the file is kept as recorded.
+`musashi/protocol-parameters.json` is what the release's node printed on
+2026-12-01 at slot 3855049, epoch 178, of the chain that started 2026-10-18,
+whose shelley genesis hash is
+`d1b19e006c1198fb7ac9d53073c1a9f77acb1a9474c92310006ae4418290cda3`. From
+`test_data/musashi`, with `CARDANO_NODE_SOCKET_PATH` naming the socket of a
+synced node of the release, this command writes it:
+
+```sh
+cardano-cli dijkstra query protocol-parameters --testnet-magic 164 --output-json >protocol-parameters.json
+```
 
 Each hash is blake2b-256 of the header CBOR, and the transaction counts were
 read with Python's `cbor2` and `hashlib` rather than with pallas.
