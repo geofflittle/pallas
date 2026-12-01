@@ -4,15 +4,17 @@
 use std::collections::BTreeMap;
 
 use pallas_traverse::{Era, MultiEraBlock, MultiEraTx};
+use pallas_utxorpc::v1::Mapper;
 use pallas_utxorpc::v1::spec::cardano as u5c;
+use pallas_utxorpc::{EraCbor, TxoRef, UtxoMap};
 use serde_json::{Map, Value, json};
 use u5c::governance_action::GovernanceAction as G;
 
 pub mod common;
 
-use common::transaction_view::v1::{compare, empty, parameter_changes};
+use common::transaction_view::v1::{compare, empty, parameter_changes, resolved};
 use common::transaction_view::{COMPARED, Comparison};
-use common::{common, fixtures, hex_fixture, mapper, schema};
+use common::{HeldOutputs, common, fixtures, hex_fixture, mapper, schema};
 
 const AUXILIARY: &str = "24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48";
 const MINT: &str = "e094d4e90423ec4695bbfe3d3e9a3eb4398105bcc4f13107590ba94ca47bed1d";
@@ -802,6 +804,135 @@ fn a_view_without_a_compared_key_fails() {
     let (id, mut view) = views().remove(0);
     view.as_object_mut().expect("an object").remove("fee");
     compare(&view, &txs[&id]);
+}
+
+/// The outputs of a transaction, each by the reference that spends it, beside the transaction's hex id.
+fn outputs_of(tx: &MultiEraTx) -> (String, Vec<(TxoRef, EraCbor)>) {
+    let hash = tx.hash();
+    let outputs = tx
+        .outputs()
+        .iter()
+        .enumerate()
+        .map(|(i, o)| ((hash, i as u32), (o.era(), o.encode())))
+        .collect();
+    (hex::encode(hash), outputs)
+}
+
+/// Every output of the fixture transactions, by the reference that spends it.
+fn fixture_outputs() -> UtxoMap {
+    mapped(
+        |b| b.txs().iter().map(outputs_of).collect(),
+        outputs_of,
+        |(id, _)| id.clone(),
+    )
+    .into_values()
+    .flat_map(|(_, outputs)| outputs)
+    .collect()
+}
+
+/// Every fixture transaction as u5c holds it with its inputs resolved against the outputs of the fixture transactions, by its hex id.
+fn resolved_txs() -> BTreeMap<String, u5c::Tx> {
+    let mapper = Mapper::new(HeldOutputs(fixture_outputs()));
+    mapped(
+        |b| {
+            mapper
+                .map_block(b)
+                .body
+                .into_iter()
+                .flat_map(|b| b.tx)
+                .collect()
+        },
+        |tx| mapper.map_tx(tx),
+        |tx| hex::encode(&common(tx).hash),
+    )
+}
+
+/// Each input a view names whose producing transaction has a view, beside one line for each of them whose u5c output differs from the one the producing view prints.
+fn resolved_differences(txs: &BTreeMap<String, u5c::Tx>) -> (Vec<String>, Vec<String>) {
+    let views: BTreeMap<String, Value> = views().into_iter().collect();
+    let mut compared = Vec::new();
+    let mut lines = Vec::new();
+    for (id, view) in &views {
+        let tx = txs
+            .get(id)
+            .unwrap_or_else(|| panic!("no fixture holds the view transaction {id}"));
+        let collateral = tx.collateral.as_ref().map_or(&[][..], |c| &c.collateral);
+        for (key, served) in [
+            ("inputs", &common(tx).inputs[..]),
+            ("collateral inputs", collateral),
+            ("reference inputs", &common(tx).reference_inputs[..]),
+        ] {
+            let named = view[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("the view {key} of {id} are a list"));
+            for name in named {
+                let name = name.as_str().expect("an input named by text");
+                let (hash, index) = name.split_once('#').expect("a hash and an index");
+                let Some(producer) = views.get(hash) else {
+                    continue;
+                };
+                let line = format!("{key} {name} of {id}");
+                let index: usize = index.parse().expect("an output index");
+                let node = producer["outputs"]
+                    .get(index)
+                    .unwrap_or_else(|| panic!("the view of {hash} has no output {index}"));
+                let output = served
+                    .iter()
+                    .find(|i| format!("{}#{}", hex::encode(&i.tx_hash), i.output_index) == name)
+                    .and_then(|i| i.as_output.as_ref());
+                let c = resolved(node, output);
+                if !c.agrees() {
+                    eprintln!("{line}\n  node {}\n  u5c  {}", c.node, c.u5c);
+                    lines.push(format!("{line} differs from the producing view"));
+                }
+                compared.push(line);
+            }
+        }
+    }
+    (compared, lines)
+}
+
+/// The inputs a view names whose producing transaction has a view, each by its view key, its reference and the spending transaction.
+const RESOLVED: [&str; 6] = [
+    "inputs b7ec11b82781208b9c5e72f77720df3f6e8012e65e5a20d77850791e54d35413#0 of 92d226e58887a1324265d53313a902f8bdb6259c9a85c9bc2e9bf7409c576322",
+    "inputs f527628c1e06f9d77e2df0f85b567b9427e5b4b5cb2dfa6160cf364cefebc336#0 of 9bfad6d0ff711e1943efdd5c283076ea805a6697c465522e4672fdef4e131b91",
+    "inputs 9bfad6d0ff711e1943efdd5c283076ea805a6697c465522e4672fdef4e131b91#0 of b7ec11b82781208b9c5e72f77720df3f6e8012e65e5a20d77850791e54d35413",
+    "inputs dfbeca532c2de9a8d914df1f641647b26bb61f8ce213f212aefb653bd1424ffa#0 of d390d607d12ca6a69967679c21b3d2e84915be6926d1a5257477e7d1d95aea20",
+    "inputs 24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48#1 of e094d4e90423ec4695bbfe3d3e9a3eb4398105bcc4f13107590ba94ca47bed1d",
+    "inputs d390d607d12ca6a69967679c21b3d2e84915be6926d1a5257477e7d1d95aea20#1 of f527628c1e06f9d77e2df0f85b567b9427e5b4b5cb2dfa6160cf364cefebc336",
+];
+
+#[test]
+fn u5c_resolves_each_input_to_the_output_the_producing_view_shows() {
+    let (compared, differences) = resolved_differences(&resolved_txs());
+    assert_eq!(compared, RESOLVED);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn a_changed_resolved_output_differs_from_the_producing_view() {
+    let mut txs = resolved_txs();
+    let tx = txs.get_mut(PLAIN).expect("the changed transaction");
+    let output = shared(tx).inputs[0].as_output.as_mut();
+    output.expect("a resolved output").coin = int(1);
+    let (_, differences) = resolved_differences(&txs);
+    assert_eq!(
+        differences,
+        vec![format!("{} differs from the producing view", RESOLVED[0])]
+    );
+}
+
+#[test]
+fn an_input_resolved_to_no_output_differs_from_the_producing_view() {
+    let (compared, differences) = resolved_differences(&mapped_txs());
+    let lines: Vec<String> = RESOLVED
+        .iter()
+        .map(|line| format!("{line} differs from the producing view"))
+        .collect();
+    assert_eq!(
+        (compared, differences),
+        (RESOLVED.map(String::from).to_vec(), lines)
+    );
 }
 
 /// Defines the view tests of a schema before v1 over the `u5c`, `Mapper`, renderer and `CHANGES` the caller names.

@@ -269,5 +269,14 @@ fn parameters(u: u5c::PParamsUpdate) -> Value {
     Value::Object(out)
 }
 
+/// An output a view prints beside the output u5c resolves an input to, which renders as null where u5c resolves none.
+pub fn resolved(node: &Value, served: Option<&u5c::TxOutput>) -> Comparison {
+    Comparison {
+        key: "resolved output",
+        node: floats(&node_output(node)),
+        u5c: served.map_or(Value::Null, output),
+    }
+}
+
 renderer!();
 since_v1beta_renderer!();

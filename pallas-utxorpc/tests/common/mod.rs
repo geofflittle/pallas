@@ -31,6 +31,25 @@ impl LedgerContext for NoLedger {
     }
 }
 
+/// A ledger context that resolves the outputs it holds and no others.
+#[derive(Clone)]
+pub struct HeldOutputs(pub UtxoMap);
+
+impl LedgerContext for HeldOutputs {
+    fn get_utxos(&self, refs: &[TxoRef]) -> Option<UtxoMap> {
+        Some(
+            refs.iter()
+                .filter_map(|x| self.0.get_key_value(x))
+                .map(|(k, v)| (*k, v.clone()))
+                .collect(),
+        )
+    }
+
+    fn get_slot_timestamp(&self, _slot: u64) -> Option<u64> {
+        None
+    }
+}
+
 /// The mapper the tests check.
 pub fn mapper() -> Mapper<NoLedger> {
     Mapper::default()
