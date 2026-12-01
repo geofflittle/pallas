@@ -10,7 +10,7 @@ use u5c::governance_action::GovernanceAction as G;
 
 pub mod common;
 
-use common::transaction_view::{COMPARED, Comparison, compare, empty};
+use common::transaction_view::{COMPARED, Comparison, compare, empty, parameter_changes};
 use common::{common, fixtures, hex_fixture, mapper};
 
 const AUXILIARY: &str = "24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48";
@@ -23,6 +23,10 @@ const VOTES: &str = "794037555a13af0b81102723df3923f41c08fd0c3647f8ab9c6b99acfb0
 const WITHDRAWALS: &str = "d390d607d12ca6a69967679c21b3d2e84915be6926d1a5257477e7d1d95aea20";
 const EVERY_FIELD: &str = "ed4ef2749cf65cbcae080bebce461a2c04edb55b23da3bb71a68cbe21370d0ce";
 const NO_OPTIONAL_FIELD: &str = "d781151a92e4a752ab39aea66b9dc1ed95c8ac57e4d3029aa80b4c4bd9f9c396";
+const EVERY_CONWAY_PARAMETER: &str =
+    "10e45f3c47bee21ae2fdf1cd4de41b6a36090e18650134371656763186a1a13e";
+const EVERY_DIJKSTRA_PARAMETER: &str =
+    "14cc1b972f9b1dd83ff07e82e501afc07937c15290c81687e2eb303346ef8f0f";
 
 /// Every transaction of the fixture blocks and of the fixture transaction files as u5c holds it, by its hex id.
 fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
@@ -35,11 +39,17 @@ fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
             out.insert(hex::encode(&common(&tx).hash), tx);
         }
     }
-    for path in fixtures("transactions") {
-        let raw = hex_fixture(&path);
-        let tx = MultiEraTx::decode_for_era(Era::Dijkstra, &raw).expect("a Dijkstra transaction");
-        let mapped = mapper().map_tx(&tx);
-        out.insert(hex::encode(&common(&mapped).hash), mapped);
+    for (dir, era) in [
+        ("transactions", Era::Dijkstra),
+        ("conway-transactions", Era::Conway),
+    ] {
+        for path in fixtures(dir) {
+            let raw = hex_fixture(&path);
+            let tx = MultiEraTx::decode_for_era(era, &raw)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let mapped = mapper().map_tx(&tx);
+            out.insert(hex::encode(&common(&mapped).hash), mapped);
+        }
     }
     out
 }
@@ -361,6 +371,105 @@ fn u5c_holds_what_the_node_shows_of_each_transaction() {
         unheld.is_empty(),
         "no node view holds a value for {unheld:?}"
     );
+}
+
+/// One line for each parameter of a parameter change whose u5c value differs from the node's, by the name the view prints.
+fn parameter_differences(txs: &BTreeMap<String, u5c::Tx>) -> Vec<String> {
+    views()
+        .into_iter()
+        .flat_map(|(id, view)| {
+            let tx = txs
+                .get(&id)
+                .unwrap_or_else(|| panic!("no fixture holds the view transaction {id}"));
+            parameter_changes(&view, tx)
+                .into_iter()
+                .flat_map(|(node, u5c)| {
+                    let names: std::collections::BTreeSet<&String> =
+                        node.keys().chain(u5c.keys()).collect();
+                    names
+                        .into_iter()
+                        .filter(|name| node.get(*name) != u5c.get(*name))
+                        .map(|name| {
+                            eprintln!(
+                                "{id} {name}\n  node {:?}\n  u5c  {:?}",
+                                node.get(name),
+                                u5c.get(name)
+                            );
+                            format!("{name} differs in {id}")
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn u5c_holds_each_parameter_the_node_shows() {
+    let differences = parameter_differences(&mapped_txs());
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn two_swapped_u5c_parameters_each_differ_from_the_node() {
+    for id in [EVERY_CONWAY_PARAMETER, EVERY_DIJKSTRA_PARAMETER] {
+        let mut txs = mapped_txs();
+        let tx = txs.get_mut(id).expect("the changed transaction");
+        let update = action!(tx, 0, ParameterChangeAction)
+            .protocol_param_update
+            .as_mut()
+            .expect("an update");
+        std::mem::swap(&mut update.max_block_body_size, &mut update.max_tx_size);
+        assert_eq!(
+            parameter_differences(&txs),
+            vec![
+                format!("maxBlockBodySize differs in {id}"),
+                format!("maxTxSize differs in {id}"),
+            ]
+        );
+    }
+}
+
+/// The number of keys the `protocol_param_update` rule of the CDDL in `pallas-primitives/src/<era>` names.
+fn cddl_parameter_keys(era: &str) -> usize {
+    let path = format!(
+        "{}/../pallas-primitives/src/{era}/defs.cddl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let (_, rule) = text
+        .split_once("\nprotocol_param_update =")
+        .unwrap_or_else(|| panic!("{path} has no protocol_param_update rule"));
+    let (rule, _) = rule.split_once('}').expect("the rule ends");
+    rule.lines()
+        .filter(|l| l.trim_start_matches([' ', '{', ',']).starts_with('?'))
+        .count()
+}
+
+#[test]
+fn the_cddl_parameter_key_count_equals_the_most_keys_a_view_and_u5c_set_in_each_era() {
+    let txs = mapped_txs();
+    let views = views();
+    let counts: Vec<(&str, usize, usize, usize)> = [("Conway", "conway"), ("Dijkstra", "dijkstra")]
+        .into_iter()
+        .map(|(era, dir)| {
+            let changes: Vec<_> = views
+                .iter()
+                .filter(|(_, view)| view["era"] == era)
+                .flat_map(|(id, view)| parameter_changes(view, &txs[id]))
+                .collect();
+            let shown = changes.iter().map(|(node, _)| node.len()).max();
+            let held = changes.iter().map(|(_, u5c)| u5c.len()).max();
+            let cddl = cddl_parameter_keys(dir);
+            eprintln!("{era}: CDDL {cddl}, view {shown:?}, u5c {held:?}");
+            (era, cddl, shown.unwrap_or(0), held.unwrap_or(0))
+        })
+        .collect();
+    let expected: Vec<_> = counts
+        .iter()
+        .map(|&(era, n, _, _)| (era, n, n, n))
+        .collect();
+    assert_eq!(counts, expected);
 }
 
 /// Every proposal the node views print.

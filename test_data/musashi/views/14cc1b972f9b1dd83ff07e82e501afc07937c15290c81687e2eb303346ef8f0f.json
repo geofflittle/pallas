@@ -1,0 +1,180 @@
+{
+    "auxiliary scripts": null,
+    "certificates": null,
+    "collateral inputs": [],
+    "currentTreasuryValue": null,
+    "datums": [],
+    "era": "Dijkstra",
+    "fee": "1000000 Lovelace",
+    "governance actions": [
+        {
+            "anchor": {
+                "dataHash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "url": "https://example.com/parameters.json"
+            },
+            "deposit": 100000000000,
+            "governance action": {
+                "contents": [
+                    null,
+                    {
+                        "collateralPercentage": 4023,
+                        "committeeMaxTermLength": 300028,
+                        "committeeMinSize": 4027,
+                        "costModels": {
+                            "PlutusV1": [
+                                1801,
+                                1802
+                            ],
+                            "PlutusV2": [
+                                1803,
+                                1804
+                            ],
+                            "PlutusV3": [
+                                1805,
+                                1806
+                            ],
+                            "PlutusV4": [
+                                1807,
+                                1808
+                            ]
+                        },
+                        "dRepActivity": 300032,
+                        "dRepDeposit": 10000000031,
+                        "dRepVotingThresholds": {
+                            "committeeNoConfidence": 0.63,
+                            "committeeNormal": 0.62,
+                            "hardForkInitiation": 0.65,
+                            "motionNoConfidence": 0.61,
+                            "ppEconomicGroup": 0.67,
+                            "ppGovGroup": 0.69,
+                            "ppNetworkGroup": 0.66,
+                            "ppTechnicalGroup": 0.68,
+                            "treasuryWithdrawal": 0.7,
+                            "updateToConstitution": 0.64
+                        },
+                        "executionUnitPrices": {
+                            "priceMemory": 5.77e-2,
+                            "priceSteps": 7.21e-5
+                        },
+                        "govActionDeposit": 10000000030,
+                        "govActionLifetime": 300029,
+                        "leiosAnnouncementPeriodLength": 200040,
+                        "leiosCommitteeSize": 4043,
+                        "leiosDiffusionPeriodLength": 200042,
+                        "leiosQuorumStakeThreshold": 0.75,
+                        "leiosVotePeriodLength": 200041,
+                        "maxBlockBodySize": 200002,
+                        "maxBlockExecutionUnits": {
+                            "memory": 62000021,
+                            "steps": 20000000021
+                        },
+                        "maxBlockHeaderSize": 4004,
+                        "maxCollateralInputs": 4024,
+                        "maxEndorserBlockExecutionUnits": {
+                            "memory": 72000047,
+                            "steps": 30000000047
+                        },
+                        "maxEndorserBlockReferencesSize": 200045,
+                        "maxEndorserBlockTxsSize": 200046,
+                        "maxPledgeLeverage": {
+                            "denominator": 3,
+                            "numerator": 40
+                        },
+                        "maxRefScriptSizePerBlock": 200034,
+                        "maxRefScriptSizePerEndorserBlock": 200048,
+                        "maxRefScriptSizePerTx": 200035,
+                        "maxTxExecutionUnits": {
+                            "memory": 14000020,
+                            "steps": 10000000020
+                        },
+                        "maxTxSize": 200003,
+                        "maxValueSize": 200022,
+                        "minFeeRefScriptCostPerByte": 15.5,
+                        "minPoolCost": 10000000016,
+                        "minPoolMargin": 3.75e-2,
+                        "monetaryExpansion": {
+                            "denominator": 3,
+                            "numerator": 1
+                        },
+                        "perasBootstrapRound": 300053,
+                        "perasCertBoost": 4051,
+                        "perasHealingFactor": {
+                            "denominator": 3,
+                            "numerator": 5
+                        },
+                        "perasMinCandidateBlockAge": 300049,
+                        "perasQuorumThresholdSafetyMargin": {
+                            "denominator": 11,
+                            "numerator": 1
+                        },
+                        "perasTargetCommitteeSize": 4052,
+                        "poolPledgeInfluence": 0.3,
+                        "poolRetireMaxEpoch": 300007,
+                        "poolVotingThresholds": {
+                            "committeeNoConfidence": 0.53,
+                            "committeeNormal": 0.52,
+                            "hardForkInitiation": 0.54,
+                            "motionNoConfidence": 0.51,
+                            "ppSecurityGroup": 0.55
+                        },
+                        "refInputsCostPerDatumByte": 10000000056,
+                        "refInputsCostPerMultiAssetPolicy": 10000000055,
+                        "refScriptCostMultiplier": 1.2,
+                        "refScriptCostStride": 300036,
+                        "stakeAddressDeposit": 10000000005,
+                        "stakePoolDeposit": 10000000006,
+                        "stakePoolTargetNum": 4008,
+                        "treasuryCut": {
+                            "denominator": 7,
+                            "numerator": 2
+                        },
+                        "txFeeFixed": 10000000001,
+                        "txFeePerByte": 10000000000,
+                        "utxoCostPerByte": 10000000017
+                    },
+                    null
+                ],
+                "tag": "ParameterChange"
+            },
+            "return address": {
+                "credential": {
+                    "keyHash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+                },
+                "network": "Testnet"
+            }
+        }
+    ],
+    "inputs": [
+        "0404040404040404040404040404040404040404040404040404040404040404#0"
+    ],
+    "metadata": null,
+    "mint": null,
+    "outputs": [
+        {
+            "address": "addr_test1wqg8c03gjf3lt9l072663demfas6yhsejgvgjfxq5lvl6zg60yk75",
+            "address era": "Shelley",
+            "amount": {
+                "lovelace": 5000000
+            },
+            "datum": null,
+            "network": "Testnet",
+            "payment credential script hash": "107c3e289263f597eff2b5a8b73b4f61a25e1992188924c0a7d9fd09",
+            "reference script": null,
+            "stake reference": null
+        }
+    ],
+    "redeemers": [],
+    "reference inputs": [],
+    "required signers (payment key hashes needed for scripts)": null,
+    "return collateral": null,
+    "scripts": [],
+    "total collateral": null,
+    "treasuryDonation": 0,
+    "validity range": {
+        "lower bound": null,
+        "upper bound": null
+    },
+    "voters": {},
+    "withdrawals": null,
+    "witnesses": []
+}

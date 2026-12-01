@@ -392,6 +392,81 @@ cli debug transaction view --output-json --tx-file edges.tx >"views/$id.json"
 rm -r "$w"
 ```
 
+`14cc1b97...` proposes a parameter change that sets each of the 53 keys of the
+Dijkstra `protocol_param_update` rule, and
+`musashi/conway-transactions/10e45f3c...` is the same form of a Conway
+transaction whose proposal sets each of the 30 keys of the Conway rule. Each
+key holds a value no other key holds. The rc-2026w45 cli has no flags for keys
+38, 39 and 49 to 56, so the IntersectMBO release of cardano-cli 11.7.0.0 writes
+the Dijkstra proposal. The rc-2026w45 cli writes the Conway proposal, builds
+both transactions and prints both views, so a view is the node's reading of
+each key. Only the download needs the network. From `test_data/musashi`, with
+`image` the node image of the view commands below, they write the two
+transaction files and their views, and a second run writes the same bytes:
+
+```sh
+w=$(mktemp -d)
+cli() { docker run --rm --network none --user "$(id -u):$(id -g)" -v "$w:/w" -w /w --entrypoint cardano-cli "$image" "$@"; }
+curl -sSL -o "$w/cli.tar.gz" https://github.com/IntersectMBO/cardano-cli/releases/download/cardano-cli-11.7.0.0/cardano-cli-11.7.0.0-x86_64-linux.tar.gz
+echo "08c8dc4efec91bbd0802906d6e8da7ce90394c1dc6f303bc2889702a3825f12b  $w/cli.tar.gz" | sha256sum --check
+tar xzf "$w/cli.tar.gz" -C "$w"
+chmod +x "$w/cardano-cli-x86_64-linux"
+new() { (cd "$w" && ./cardano-cli-x86_64-linux "$@"); }
+h() { printf "$1%.0s" $(seq "$2"); }
+echo '{"PlutusV1":[1801,1802],"PlutusV2":[1803,1804],"PlutusV3":[1805,1806]}' >"$w/conway.costs"
+echo '{"PlutusV1":[1801,1802],"PlutusV2":[1803,1804],"PlutusV3":[1805,1806],"PlutusV4":[1807,1808]}' >"$w/dijkstra.costs"
+conway=(
+  --testnet --governance-action-deposit 100000000000 --deposit-return-stake-key-hash "$(h d1 28)"
+  --anchor-url https://example.com/parameters.json --anchor-data-hash "$(h a1 32)"
+  --min-fee-linear 10000000000 --min-fee-constant 10000000001 --max-block-body-size 200002
+  --max-tx-size 200003 --max-block-header-size 4004 --key-reg-deposit-amt 10000000005
+  --pool-reg-deposit 10000000006 --pool-retirement-epoch-interval 300007 --number-of-pools 4008
+  --pool-influence 3/10 --monetary-expansion 1/3 --treasury-expansion 2/7
+  --min-pool-cost 10000000016 --utxo-cost-per-byte 10000000017
+  --price-execution-memory 577/10000 --price-execution-steps 721/10000000
+  --max-tx-execution-units '(10000000020,14000020)' --max-block-execution-units '(20000000021,62000021)'
+  --max-value-size 200022 --collateral-percent 4023 --max-collateral-inputs 4024
+  --pool-voting-threshold-motion-no-confidence 51/100 --pool-voting-threshold-committee-normal 13/25
+  --pool-voting-threshold-committee-no-confidence 53/100 --pool-voting-threshold-hard-fork-initiation 27/50
+  --pool-voting-threshold-pp-security-group 11/20
+  --drep-voting-threshold-motion-no-confidence 61/100 --drep-voting-threshold-committee-normal 31/50
+  --drep-voting-threshold-committee-no-confidence 63/100 --drep-voting-threshold-update-to-constitution 16/25
+  --drep-voting-threshold-hard-fork-initiation 13/20 --drep-voting-threshold-pp-network-group 33/50
+  --drep-voting-threshold-pp-economic-group 67/100 --drep-voting-threshold-pp-technical-group 17/25
+  --drep-voting-threshold-pp-governance-group 69/100 --drep-voting-threshold-treasury-withdrawal 7/10
+  --min-committee-size 4027 --committee-term-length 300028 --governance-action-lifetime 300029
+  --new-governance-action-deposit 10000000030 --drep-deposit 10000000031 --drep-activity 300032
+  --ref-script-cost-per-byte 31/2
+)
+dijkstra=(
+  "${conway[@]}"
+  --max-ref-script-size-per-block 200034 --max-ref-script-size-per-tx 200035
+  --ref-script-cost-stride 300036 --ref-script-cost-multiplier 6/5 --max-pledge-leverage 40/3
+  --min-pool-margin 3/80 --leios-announcement-period-length 200040 --leios-vote-period-length 200041
+  --leios-diffusion-period-length 200042 --leios-committee-size 4043 --leios-quorum-stake-threshold 3/4
+  --max-endorser-block-references-size 200045 --max-endorser-block-txs-size 200046
+  --max-endorser-block-execution-units '(30000000047,72000047)' --max-ref-script-size-per-endorser-block 200048
+  --peras-min-candidate-block-age 300049 --peras-healing-factor 5/3 --peras-cert-boost 4051
+  --peras-target-committee-size 4052 --peras-bootstrap-round 300053 --peras-quorum-threshold-safety-margin 1/11
+  --ref-inputs-cost-per-multi-asset-policy 10000000055 --ref-inputs-cost-per-datum-byte 10000000056
+)
+cli conway governance action create-protocol-parameters-update "${conway[@]}" --cost-model-file conway.costs --out-file conway.action
+new dijkstra governance action create-protocol-parameters-update "${dijkstra[@]}" --cost-model-file dijkstra.costs --out-file dijkstra.action
+echo "{\"type\":\"sig\",\"keyHash\":\"$(h c5 28)\"}" >"$w/pay.script"
+cli address build --payment-script-file pay.script --testnet-magic 42 --out-file pay.addr
+for era in conway dijkstra; do
+  cli "$era" transaction build-raw --tx-in "$(h 04 32)#0" --tx-out "$(cat "$w/pay.addr")+5000000" \
+    --fee 1000000 --proposal-file "$era.action" --out-file "$era.tx"
+  id=$(cli "$era" transaction txid --tx-file "$era.tx" | jq -r .txhash)
+  dir=transactions
+  [ "$era" = conway ] && dir=conway-transactions
+  mkdir -p "$dir"
+  jq -r .cborHex "$w/$era.tx" | tr -d '\n' >"$dir/$id.tx"
+  cli debug transaction view --output-json --tx-file "$era.tx" >"views/$id.json"
+done
+rm -r "$w"
+```
+
 Each view's transaction is the block transaction at the given byte offset and
 length of a block file, without its validity flag, or a transaction file. A
 block transaction is `[body, witness set, auxiliary data, validity flag]` and

@@ -114,6 +114,34 @@ pub fn empty() -> Vec<Comparison> {
         .collect()
 }
 
+/// The parameters of each parameter change a view prints beside those u5c renders for the same proposal.
+pub fn parameter_changes(
+    view: &Value,
+    tx: &u5c::Tx,
+) -> Vec<(Map<String, Value>, Map<String, Value>)> {
+    let shown = view["governance actions"]
+        .as_array()
+        .expect("the view governance actions are a list");
+    let held = &common(tx).proposals;
+    assert_eq!(shown.len(), held.len(), "the view and u5c proposal counts");
+    shown
+        .iter()
+        .zip(held)
+        .filter(|(p, _)| p["governance action"]["tag"] == "ParameterChange")
+        .map(|(p, q)| {
+            let node = match floats(&p["governance action"]["contents"][1]) {
+                Value::Object(m) => m,
+                other => panic!("the view parameters are {other}"),
+            };
+            let u5c = match &proposal(q)["governance action"]["contents"][1] {
+                Value::Object(m) => m.clone(),
+                _ => Map::new(),
+            };
+            (node, u5c)
+        })
+        .collect()
+}
+
 /// The node's value for one key, reduced to what u5c can hold where the view prints more.
 fn node_value(key: &str, value: &Value) -> Value {
     match key {
@@ -794,28 +822,250 @@ fn proposal(p: &u5c::GovernanceActionProposal) -> Value {
 
 /// The parameters an update sets, under the names the view prints, panicking on a set parameter without a name here.
 fn parameters(mut u: u5c::PParamsUpdate) -> Value {
+    use u5c::max_pledge_leverage_update::Update as Leverage;
+    use u5c::peras_bootstrap_round_update::Update as Round;
+    let coin = |c: u5c::BigInt| json!(natural(Some(&c)));
+    let fraction = |r: u5c::RationalNumber| ratio(&r);
+    let number = |n: u64| json!(n);
+    let small = |n: u32| json!(n);
     let mut out = Map::new();
-    if let Some(e) = u.max_endorser_block_execution_units.take() {
-        out.insert(
-            "maxEndorserBlockExecutionUnits".into(),
-            json!({"memory": e.memory, "steps": e.steps}),
-        );
-    }
-    if let Some(n) = u.max_endorser_block_references_size.take() {
-        out.insert("maxEndorserBlockReferencesSize".into(), json!(n));
-    }
-    if let Some(n) = u.max_endorser_block_txs_size.take() {
-        out.insert("maxEndorserBlockTxsSize".into(), json!(n));
-    }
-    if let Some(n) = u.max_ref_script_size_per_endorser_block.take() {
-        out.insert("maxRefScriptSizePerEndorserBlock".into(), json!(n));
-    }
+    let mut set = |name: &str, value: Option<Value>| {
+        if let Some(value) = value {
+            out.insert(name.into(), value);
+        }
+    };
+    set("txFeePerByte", u.min_fee_coefficient.take().map(coin));
+    set("txFeeFixed", u.min_fee_constant.take().map(coin));
+    set("maxBlockBodySize", u.max_block_body_size.take().map(number));
+    set("maxTxSize", u.max_tx_size.take().map(number));
+    set(
+        "maxBlockHeaderSize",
+        u.max_block_header_size.take().map(number),
+    );
+    set("stakeAddressDeposit", u.stake_key_deposit.take().map(coin));
+    set("stakePoolDeposit", u.pool_deposit.take().map(coin));
+    set(
+        "poolRetireMaxEpoch",
+        u.pool_retirement_epoch_bound.take().map(number),
+    );
+    set(
+        "stakePoolTargetNum",
+        u.desired_number_of_pools.take().map(number),
+    );
+    set("poolPledgeInfluence", u.pool_influence.take().map(fraction));
+    set(
+        "monetaryExpansion",
+        u.monetary_expansion.take().map(fraction),
+    );
+    set("treasuryCut", u.treasury_expansion.take().map(fraction));
+    set("minPoolCost", u.min_pool_cost.take().map(coin));
+    set("utxoCostPerByte", u.coins_per_utxo_byte.take().map(coin));
+    set("costModels", u.cost_models.take().map(cost_models));
+    set("executionUnitPrices", u.prices.take().map(prices));
+    set(
+        "maxTxExecutionUnits",
+        u.max_execution_units_per_transaction.take().map(units),
+    );
+    set(
+        "maxBlockExecutionUnits",
+        u.max_execution_units_per_block.take().map(units),
+    );
+    set("maxValueSize", u.max_value_size.take().map(number));
+    set(
+        "collateralPercentage",
+        u.collateral_percentage.take().map(number),
+    );
+    set(
+        "maxCollateralInputs",
+        u.max_collateral_inputs.take().map(number),
+    );
+    set(
+        "poolVotingThresholds",
+        u.pool_voting_thresholds
+            .take()
+            .map(|t| thresholds(&POOL_THRESHOLDS, t)),
+    );
+    set(
+        "dRepVotingThresholds",
+        u.drep_voting_thresholds
+            .take()
+            .map(|t| thresholds(&DREP_THRESHOLDS, t)),
+    );
+    set("committeeMinSize", u.min_committee_size.take().map(small));
+    set(
+        "committeeMaxTermLength",
+        u.committee_term_limit.take().map(number),
+    );
+    set(
+        "govActionLifetime",
+        u.governance_action_validity_period.take().map(number),
+    );
+    set(
+        "govActionDeposit",
+        u.governance_action_deposit.take().map(coin),
+    );
+    set("dRepDeposit", u.drep_deposit.take().map(coin));
+    set("dRepActivity", u.drep_inactivity_period.take().map(number));
+    set(
+        "minFeeRefScriptCostPerByte",
+        u.min_fee_script_ref_cost_per_byte.take().map(fraction),
+    );
+    set(
+        "maxRefScriptSizePerBlock",
+        u.max_ref_script_size_per_block.take().map(number),
+    );
+    set(
+        "maxRefScriptSizePerTx",
+        u.max_ref_script_size_per_tx.take().map(number),
+    );
+    set(
+        "refScriptCostStride",
+        u.ref_script_cost_stride.take().map(number),
+    );
+    set(
+        "refScriptCostMultiplier",
+        u.ref_script_cost_multiplier.take().map(fraction),
+    );
+    set(
+        "maxPledgeLeverage",
+        u.max_pledge_leverage.take().map(|l| match l.update {
+            Some(Leverage::Leverage(r)) => ratio(&r),
+            other => panic!("no view form seen for the pledge leverage {other:?}"),
+        }),
+    );
+    set("minPoolMargin", u.min_pool_margin.take().map(fraction));
+    set(
+        "leiosAnnouncementPeriodLength",
+        u.leios_announcement_period_length.take().map(number),
+    );
+    set(
+        "leiosVotePeriodLength",
+        u.leios_vote_period_length.take().map(number),
+    );
+    set(
+        "leiosDiffusionPeriodLength",
+        u.leios_diffusion_period_length.take().map(number),
+    );
+    set(
+        "leiosCommitteeSize",
+        u.leios_committee_size.take().map(small),
+    );
+    set(
+        "leiosQuorumStakeThreshold",
+        u.leios_quorum_stake_threshold.take().map(fraction),
+    );
+    set(
+        "maxEndorserBlockReferencesSize",
+        u.max_endorser_block_references_size.take().map(number),
+    );
+    set(
+        "maxEndorserBlockTxsSize",
+        u.max_endorser_block_txs_size.take().map(number),
+    );
+    set(
+        "maxEndorserBlockExecutionUnits",
+        u.max_endorser_block_execution_units.take().map(units),
+    );
+    set(
+        "maxRefScriptSizePerEndorserBlock",
+        u.max_ref_script_size_per_endorser_block.take().map(number),
+    );
+    set(
+        "perasMinCandidateBlockAge",
+        u.peras_min_candidate_block_age.take().map(number),
+    );
+    set(
+        "perasHealingFactor",
+        u.peras_healing_factor.take().map(fraction),
+    );
+    set("perasCertBoost", u.peras_cert_boost.take().map(small));
+    set(
+        "perasTargetCommitteeSize",
+        u.peras_target_committee_size.take().map(small),
+    );
+    set(
+        "perasBootstrapRound",
+        u.peras_bootstrap_round.take().map(|r| match r.update {
+            Some(Round::Round(n)) => json!(n),
+            other => panic!("no view form seen for the bootstrap round {other:?}"),
+        }),
+    );
+    set(
+        "perasQuorumThresholdSafetyMargin",
+        u.peras_quorum_threshold_safety_margin.take().map(fraction),
+    );
+    set(
+        "refInputsCostPerMultiAssetPolicy",
+        u.ref_inputs_cost_per_multi_asset_policy.take().map(coin),
+    );
+    set(
+        "refInputsCostPerDatumByte",
+        u.ref_inputs_cost_per_datum_byte.take().map(coin),
+    );
     assert_eq!(
         u,
         u5c::PParamsUpdate::default(),
         "a parameter update sets a field without a view name here"
     );
     Value::Object(out)
+}
+
+/// The view names of the pool voting thresholds, in the order of the CDDL rule `pool_voting_thresholds`.
+const POOL_THRESHOLDS: [&str; 5] = [
+    "motionNoConfidence",
+    "committeeNormal",
+    "committeeNoConfidence",
+    "hardForkInitiation",
+    "ppSecurityGroup",
+];
+
+/// The view names of the DRep voting thresholds, in the order of the CDDL rule `drep_voting_thresholds`.
+const DREP_THRESHOLDS: [&str; 10] = [
+    "motionNoConfidence",
+    "committeeNormal",
+    "committeeNoConfidence",
+    "updateToConstitution",
+    "hardForkInitiation",
+    "ppNetworkGroup",
+    "ppEconomicGroup",
+    "ppTechnicalGroup",
+    "ppGovGroup",
+    "treasuryWithdrawal",
+];
+
+/// Voting thresholds under the view names of their positions, panicking on a count other than the names'.
+fn thresholds(names: &[&str], t: u5c::VotingThresholds) -> Value {
+    assert_eq!(
+        t.thresholds.len(),
+        names.len(),
+        "the voting threshold count"
+    );
+    let named = names.iter().zip(&t.thresholds);
+    Value::Object(named.map(|(n, r)| ((*n).to_owned(), ratio(r))).collect())
+}
+
+fn cost_models(c: u5c::CostModels) -> Value {
+    let models = [
+        ("PlutusV1", c.plutus_v1),
+        ("PlutusV2", c.plutus_v2),
+        ("PlutusV3", c.plutus_v3),
+        ("PlutusV4", c.plutus_v4),
+    ];
+    let set = models
+        .into_iter()
+        .filter_map(|(n, m)| Some((n.to_owned(), json!(m?.values))));
+    Value::Object(set.collect())
+}
+
+fn prices(p: u5c::ExPrices) -> Value {
+    json!({
+        "priceMemory": ratio(p.memory.as_ref().expect("a memory price")),
+        "priceSteps": ratio(p.steps.as_ref().expect("a step price")),
+    })
+}
+
+fn units(e: u5c::ExUnits) -> Value {
+    json!({"memory": e.memory, "steps": e.steps})
 }
 
 /// A redeemer in the view's form, its purpose naming the u5c item its index points at.
