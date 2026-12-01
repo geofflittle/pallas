@@ -714,46 +714,143 @@ fn a_view_without_a_compared_key_fails() {
     compare(&view, &txs[&id]);
 }
 
+/// Defines the view tests of a schema before v1 over the `u5c`, `Mapper`, renderer and `CHANGES` the caller names.
+macro_rules! before_v1_view_tests {
+    () => {
+        use u5c::governance_action::GovernanceAction as G;
+
+        /// The mapper the tests check.
+        fn mapper() -> Mapper<NoLedger> {
+            Mapper::new(NoLedger)
+        }
+
+        /// Every fixture transaction as the mapper holds it, by its hex id.
+        fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
+            mapped(
+                |b| {
+                    mapper()
+                        .map_block(b)
+                        .body
+                        .into_iter()
+                        .flat_map(|b| b.tx)
+                        .collect()
+                },
+                |tx| mapper().map_tx(tx),
+                |tx| hex::encode(&tx.hash),
+            )
+        }
+
+        /// The integer `v`.
+        fn int(v: i64) -> Option<u5c::BigInt> {
+            Some(u5c::BigInt {
+                big_int: Some(u5c::big_int::BigInt::Int(v)),
+            })
+        }
+
+        /// A compared key, the id of a fixture transaction and a change to that transaction's value at the key.
+        type Change = (&'static str, &'static str, fn(&mut u5c::Tx));
+
+        #[test]
+        fn each_unheld_key_is_a_compared_key() {
+            for (key, _) in UNHELD {
+                assert!(COMPARED.contains(&key), "{key}");
+            }
+        }
+
+        #[test]
+        fn each_compared_key_differs_for_a_changed_value() {
+            let keys: Vec<&str> = CHANGES.iter().map(|(key, _, _)| *key).collect();
+            let held: Vec<&str> = empty().iter().map(|e| e.key).collect();
+            assert_eq!(keys, held);
+            for (key, id, change) in CHANGES {
+                assert_eq!(
+                    added_in(mapped_txs(), compare, id, change),
+                    vec![format!("{key} differs in {id}")]
+                );
+            }
+        }
+
+        #[test]
+        fn u5c_holds_what_the_node_shows_of_each_transaction() {
+            let comparisons = comparisons(&mapped_txs(), compare);
+            let known: Vec<String> = BEFORE_V1_KNOWN
+                .iter()
+                .map(|(key, id, _)| format!("{key} differs in {id}"))
+                .collect();
+            assert_eq!(differences(&comparisons), known);
+            let unheld = unshown(&comparisons, &empty());
+            assert!(
+                unheld.is_empty(),
+                "no node view holds a value for {unheld:?}"
+            );
+        }
+
+        #[test]
+        fn u5c_holds_each_parameter_the_node_shows() {
+            let differences = parameter_differences_in(&mapped_txs(), parameter_changes);
+            assert!(differences.is_empty(), "{}", differences.join("\n"));
+        }
+
+        #[test]
+        fn two_swapped_u5c_parameters_each_differ_from_the_node() {
+            for id in [EVERY_CONWAY_PARAMETER, EVERY_DIJKSTRA_PARAMETER] {
+                let mut txs = mapped_txs();
+                let tx = txs.get_mut(id).expect("the changed transaction");
+                let action = tx.proposals[0]
+                    .gov_action
+                    .as_mut()
+                    .and_then(|a| a.governance_action.as_mut());
+                let Some(G::ParameterChangeAction(a)) = action else {
+                    panic!("{action:?} is not a parameter change");
+                };
+                let update = a.protocol_param_update.as_mut().expect("an update");
+                std::mem::swap(&mut update.max_block_body_size, &mut update.max_tx_size);
+                assert_eq!(
+                    parameter_differences_in(&txs, parameter_changes),
+                    vec![
+                        format!("maxBlockBodySize differs in {id}"),
+                        format!("maxTxSize differs in {id}"),
+                    ]
+                );
+            }
+        }
+    };
+}
+
+/// The keys and views where a schema before v1 differs from the node, each beside the mapper defect that makes it differ.
+const BEFORE_V1_KNOWN: [(&str, &str, &str); 4] = [
+    (
+        "outputs",
+        WIDE_INTEGERS,
+        "the mapper cuts a Plutus integer to 64 bits",
+    ),
+    (
+        "redeemers",
+        WIDE_INTEGERS,
+        "the mapper cuts a Plutus integer to 64 bits",
+    ),
+    (
+        "withdrawals",
+        WITHDRAWALS,
+        "the mapper orders withdrawals by their bytes",
+    ),
+    (
+        "redeemers",
+        WITHDRAWALS,
+        "the mapper indexes reward redeemers by the byte order of the withdrawals",
+    ),
+];
+
 /// The views compared with what the v1beta mapper holds of each transaction.
 mod v1beta {
     use pallas_utxorpc::v1beta::Mapper;
     use pallas_utxorpc::v1beta::spec::cardano as u5c;
-    use u5c::governance_action::GovernanceAction as G;
 
     use super::*;
     use crate::common::NoLedger;
     use crate::common::transaction_view::v1beta::{UNHELD, compare, empty, parameter_changes};
 
-    /// The v1beta mapper the tests check.
-    fn mapper() -> Mapper<NoLedger> {
-        Mapper::new(NoLedger)
-    }
-
-    /// Every fixture transaction as the v1beta mapper holds it, by its hex id.
-    fn mapped_txs() -> BTreeMap<String, u5c::Tx> {
-        mapped(
-            |b| {
-                mapper()
-                    .map_block(b)
-                    .body
-                    .into_iter()
-                    .flat_map(|b| b.tx)
-                    .collect()
-            },
-            |tx| mapper().map_tx(tx),
-            |tx| hex::encode(&tx.hash),
-        )
-    }
-
-    /// The v1beta integer `v`.
-    fn int(v: i64) -> Option<u5c::BigInt> {
-        Some(u5c::BigInt {
-            big_int: Some(u5c::big_int::BigInt::Int(v)),
-        })
-    }
-
-    /// A compared key, the id of a fixture transaction and a change to that transaction's value at the key.
-    type Change = (&'static str, &'static str, fn(&mut u5c::Tx));
+    before_v1_view_tests!();
 
     /// One change for each compared key v1beta holds.
     const CHANGES: [Change; 14] = [
@@ -790,93 +887,56 @@ mod v1beta {
             w.redeemers[0].ex_units.as_mut().expect("units").steps += 1
         }),
     ];
+}
 
-    #[test]
-    fn each_unheld_key_is_a_compared_key() {
-        for (key, _) in UNHELD {
-            assert!(COMPARED.contains(&key), "{key}");
-        }
+/// The views compared with what the v1alpha mapper holds of each transaction.
+mod v1alpha {
+    use pallas_utxorpc::v1alpha::Mapper;
+    use pallas_utxorpc::v1alpha::spec::cardano as u5c;
+
+    use super::*;
+    use crate::common::NoLedger;
+    use crate::common::transaction_view::v1alpha::{UNHELD, compare, empty, parameter_changes};
+
+    before_v1_view_tests!();
+
+    /// The minted quantity `v`.
+    fn minted(v: i64) -> Option<u5c::asset::Quantity> {
+        int(v).map(u5c::asset::Quantity::MintCoin)
     }
 
-    #[test]
-    fn each_compared_key_differs_for_a_changed_value() {
-        let keys: Vec<&str> = CHANGES.iter().map(|(key, _, _)| *key).collect();
-        let held: Vec<&str> = empty().iter().map(|e| e.key).collect();
-        assert_eq!(keys, held);
-        for (key, id, change) in CHANGES {
-            assert_eq!(
-                added_in(mapped_txs(), compare, id, change),
-                vec![format!("{key} differs in {id}")]
-            );
-        }
-    }
-
-    /// The keys and views where v1beta differs from the node, each beside the mapper defect that makes it differ.
-    const KNOWN: [(&str, &str, &str); 4] = [
-        (
-            "outputs",
-            WIDE_INTEGERS,
-            "the mapper cuts a Plutus integer to 64 bits",
-        ),
-        (
-            "redeemers",
-            WIDE_INTEGERS,
-            "the mapper cuts a Plutus integer to 64 bits",
-        ),
-        (
-            "withdrawals",
-            WITHDRAWALS,
-            "the mapper orders withdrawals by their bytes",
-        ),
-        (
-            "redeemers",
-            WITHDRAWALS,
-            "the mapper indexes reward redeemers by the byte order of the withdrawals",
-        ),
+    /// One change for each compared key v1alpha holds.
+    const CHANGES: [Change; 13] = [
+        ("inputs", PLAIN, |tx| tx.inputs[0].output_index += 1),
+        ("outputs", PLAIN, |tx| tx.outputs[0].coin = int(1)),
+        ("collateral inputs", SPEND, |tx| {
+            tx.collateral.as_mut().expect("collateral").collateral[0].output_index += 1
+        }),
+        ("return collateral", PROPOSAL, |tx| {
+            let c = tx.collateral.as_mut().expect("collateral");
+            c.collateral_return.as_mut().expect("a return").coin = int(1)
+        }),
+        ("fee", PLAIN, |tx| tx.fee = int(1)),
+        ("validity range", SPEND, |tx| {
+            tx.validity.as_mut().expect("a validity").start = 1
+        }),
+        ("metadata", AUXILIARY, |tx| {
+            tx.auxiliary.as_mut().expect("auxiliary data").metadata[0].label += 1
+        }),
+        ("auxiliary scripts", AUXILIARY, |tx| {
+            tx.auxiliary.as_mut().expect("auxiliary data").scripts.pop();
+        }),
+        ("withdrawals", WITHDRAWALS, |tx| {
+            tx.withdrawals[1].coin = int(1)
+        }),
+        ("mint", MINT, |tx| tx.mint[0].assets[0].quantity = minted(8)),
+        ("certificates", REFUNDS, |tx| tx.certificates.swap(0, 2)),
+        ("governance actions", PROPOSAL, |tx| {
+            tx.proposals[0].anchor.as_mut().expect("an anchor").url += "x"
+        }),
+        ("redeemers", MINT, |tx| {
+            let r = tx.mint[0].redeemer.as_mut().expect("a mint redeemer");
+            r.ex_units.as_mut().expect("units").steps += 1
+        }),
     ];
-
-    #[test]
-    fn u5c_holds_what_the_node_shows_of_each_transaction() {
-        let comparisons = comparisons(&mapped_txs(), compare);
-        let known: Vec<String> = KNOWN
-            .iter()
-            .map(|(key, id, _)| format!("{key} differs in {id}"))
-            .collect();
-        assert_eq!(differences(&comparisons), known);
-        let unheld = unshown(&comparisons, &empty());
-        assert!(
-            unheld.is_empty(),
-            "no node view holds a value for {unheld:?}"
-        );
-    }
-
-    #[test]
-    fn u5c_holds_each_parameter_the_node_shows() {
-        let differences = parameter_differences_in(&mapped_txs(), parameter_changes);
-        assert!(differences.is_empty(), "{}", differences.join("\n"));
-    }
-
-    #[test]
-    fn two_swapped_u5c_parameters_each_differ_from_the_node() {
-        for id in [EVERY_CONWAY_PARAMETER, EVERY_DIJKSTRA_PARAMETER] {
-            let mut txs = mapped_txs();
-            let tx = txs.get_mut(id).expect("the changed transaction");
-            let action = tx.proposals[0]
-                .gov_action
-                .as_mut()
-                .and_then(|a| a.governance_action.as_mut());
-            let Some(G::ParameterChangeAction(a)) = action else {
-                panic!("{action:?} is not a parameter change");
-            };
-            let update = a.protocol_param_update.as_mut().expect("an update");
-            std::mem::swap(&mut update.max_block_body_size, &mut update.max_tx_size);
-            assert_eq!(
-                parameter_differences_in(&txs, parameter_changes),
-                vec![
-                    format!("maxBlockBodySize differs in {id}"),
-                    format!("maxTxSize differs in {id}"),
-                ]
-            );
-        }
-    }
 }

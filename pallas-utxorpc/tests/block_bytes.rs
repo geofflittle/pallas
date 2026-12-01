@@ -1011,6 +1011,54 @@ fn a_served_transaction_the_block_does_not_write_there_fails() {
     pair(p.written, &served, Vec::new(), false);
 }
 
+/// Defines the reading of the redeemers served beside an input, a withdrawal or a certificate, over the schema before v1 the caller names `u5c`.
+macro_rules! before_v1_attached {
+    () => {
+        /// The served redeemer `r` at the site `site`.
+        fn attached_at(site: &str, i: usize, r: &Option<u5c::Redeemer>) -> Option<Attached> {
+            let r = r.as_ref()?;
+            let purpose = u5c::RedeemerPurpose::try_from(r.purpose).map(|p| p.as_str_name());
+            Some(Attached {
+                site: format!("{site} {i}"),
+                tag: purpose_tag(purpose.ok()),
+                index: r.index.into(),
+                bytes: r.original_cbor.to_vec(),
+            })
+        }
+
+        /// Each redeemer `t` serves beside an input, a withdrawal or a certificate, named by where it is served.
+        fn attached(t: &u5c::Tx) -> Vec<Attached> {
+            let collateral = t.collateral.clone().unwrap_or_default().collateral;
+            let mut out = Vec::new();
+            for (site, inputs) in [
+                ("input", &t.inputs),
+                ("reference input", &t.reference_inputs),
+                ("collateral input", &collateral),
+            ] {
+                out.extend(
+                    inputs
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, x)| attached_at(site, i, &x.redeemer)),
+                );
+            }
+            out.extend(
+                t.withdrawals
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, x)| attached_at("withdrawal", i, &x.redeemer)),
+            );
+            out.extend(
+                t.certificates
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, x)| attached_at("certificate", i, &x.redeemer)),
+            );
+            out
+        }
+    };
+}
+
 /// The redeemer bytes the v1beta mapper serves compared with the bytes the node wrote, the body hashes and sub transactions unjudged since v1beta holds neither.
 mod v1beta {
     use pallas_utxorpc::v1beta::Mapper;
@@ -1019,17 +1067,7 @@ mod v1beta {
     use super::*;
     use crate::common::NoLedger;
 
-    /// The served redeemer `r` at the site `site`.
-    fn attached_at(site: &str, i: usize, r: &Option<u5c::Redeemer>) -> Option<Attached> {
-        let r = r.as_ref()?;
-        let purpose = u5c::RedeemerPurpose::try_from(r.purpose).map(|p| p.as_str_name());
-        Some(Attached {
-            site: format!("{site} {i}"),
-            tag: purpose_tag(purpose.ok()),
-            index: r.index.into(),
-            bytes: r.original_cbor.to_vec(),
-        })
-    }
+    before_v1_attached!();
 
     /// What v1beta serves of each transaction of `block` that the redeemer check judges.
     fn served(block: &MultiEraBlock) -> Vec<ServedRedeemers> {
@@ -1038,42 +1076,62 @@ mod v1beta {
             .body
             .into_iter()
             .flat_map(|b| b.tx)
+            .map(|t| ServedRedeemers {
+                hash: t.hash.to_vec(),
+                witness_set: Some(
+                    t.witnesses
+                        .iter()
+                        .flat_map(|w| &w.redeemers)
+                        .map(|r| r.original_cbor.to_vec())
+                        .collect(),
+                ),
+                attached: attached(&t),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn u5c_serves_the_redeemer_bytes_the_block_writes() {
+        let (differences, judged) = schema_redeemer_differences(served);
+        eprintln!("{judged:?}");
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
+        let kinds: Vec<&str> = judged
+            .iter()
+            .filter(|(_, n)| **n > 0)
+            .map(|(kind, _)| kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["certificate", "input", "withdrawal", "witness set"]);
+    }
+}
+
+/// The redeemer bytes the v1alpha mapper serves compared with the bytes the node wrote, the witness set unjudged since v1alpha holds no redeemers there.
+mod v1alpha {
+    use pallas_utxorpc::v1alpha::Mapper;
+    use pallas_utxorpc::v1alpha::spec::cardano as u5c;
+
+    use super::*;
+    use crate::common::NoLedger;
+
+    before_v1_attached!();
+
+    /// What v1alpha serves of each transaction of `block` that the redeemer check judges.
+    fn served(block: &MultiEraBlock) -> Vec<ServedRedeemers> {
+        let mapped = Mapper::new(NoLedger).map_block(block);
+        mapped
+            .body
+            .into_iter()
+            .flat_map(|b| b.tx)
             .map(|t| {
-                let collateral = t.collateral.clone().unwrap_or_default().collateral;
-                let mut attached = Vec::new();
-                for (site, inputs) in [
-                    ("input", &t.inputs),
-                    ("reference input", &t.reference_inputs),
-                    ("collateral input", &collateral),
-                ] {
-                    attached.extend(
-                        inputs
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(i, x)| attached_at(site, i, &x.redeemer)),
-                    );
-                }
+                let mut attached = attached(&t);
                 attached.extend(
-                    t.withdrawals
+                    t.mint
                         .iter()
                         .enumerate()
-                        .filter_map(|(i, x)| attached_at("withdrawal", i, &x.redeemer)),
-                );
-                attached.extend(
-                    t.certificates
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, x)| attached_at("certificate", i, &x.redeemer)),
+                        .filter_map(|(i, x)| attached_at("mint", i, &x.redeemer)),
                 );
                 ServedRedeemers {
                     hash: t.hash.to_vec(),
-                    witness_set: Some(
-                        t.witnesses
-                            .iter()
-                            .flat_map(|w| &w.redeemers)
-                            .map(|r| r.original_cbor.to_vec())
-                            .collect(),
-                    ),
+                    witness_set: None,
                     attached,
                 }
             })
@@ -1090,6 +1148,6 @@ mod v1beta {
             .filter(|(_, n)| **n > 0)
             .map(|(kind, _)| kind.as_str())
             .collect();
-        assert_eq!(kinds, ["certificate", "input", "withdrawal", "witness set"]);
+        assert_eq!(kinds, ["certificate", "input", "mint", "withdrawal"]);
     }
 }

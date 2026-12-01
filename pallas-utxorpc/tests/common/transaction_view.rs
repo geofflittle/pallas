@@ -1188,4 +1188,5 @@ macro_rules! before_v1_renderer {
 }
 
 pub mod v1;
+pub mod v1alpha;
 pub mod v1beta;
