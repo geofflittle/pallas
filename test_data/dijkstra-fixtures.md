@@ -363,8 +363,44 @@ second build writes the same bytes. The two are `ed4ef274...`, which proposes
 every governance action kind with every optional field, and `d781151a...`,
 which proposes them with none, and each has a view beside the eleven.
 
+`bash test_data/musashi/regen.sh` writes every view again with the
+cardano-cli 11.3.1.0 of the rc-2026w45 node image, after the cardano-cli
+11.7.0.0 release views the same transactions and `musashi/agree.sh` finds the
+two views equal on every key both print, apart from the certificate rendering
+differences it names. It refuses an image or archive whose sha256 is not the
+one listed here.
+
+| binary | role | sha256 |
+| --- | --- | --- |
+| `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet` | writes the views | `8e26644abc1eee855c7dcd47dd62ae1641a69fb134c9832fde491be779431841` |
+| `cardano-cli-11.7.0.0-x86_64-linux.tar.gz` | cross check | `08c8dc4efec91bbd0802906d6e8da7ce90394c1dc6f303bc2889702a3825f12b` |
+| `cardano-cli-11.7.0.0-aarch64-linux.tar.gz` | cross check | `442f886e17815ffac611b644726271c54faca8628f8fac93e18d4da3a5b85579` |
+
+Each view's transaction is the block transaction at the given byte offset and
+length of a block file, without its validity flag, or a transaction file.
+`regen.sh` refuses a row whose transaction id is not the one cardano-cli
+prints.
+
+| transaction | source | offset | bytes |
+| --- | --- | --- | --- |
+| 24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48 | blocks/168564.block | 864 | 431 |
+| 4c404fe5fc51fabda3e2dd0b17e7cf23b615a1e76f0f64c198a70337a70b077a | blocks/142022.block | 3505 | 3131 |
+| 794037555a13af0b81102723df3923f41c08fd0c3647f8ab9c6b99acfb026400 | blocks/142088.block | 272645 | 3140 |
+| 79d792eaddf49c8dedd72025666bae09f7ea1708cb42e3361b1d4b65647ec734 | blocks/142022.block | 61388 | 4333 |
+| 92d226e58887a1324265d53313a902f8bdb6259c9a85c9bc2e9bf7409c576322 | blocks/168545.block | 864 | 294 |
+| 9bfad6d0ff711e1943efdd5c283076ea805a6697c465522e4672fdef4e131b91 | blocks/168534.block | 864 | 778 |
+| b7ec11b82781208b9c5e72f77720df3f6e8012e65e5a20d77850791e54d35413 | blocks/168535.block | 864 | 395 |
+| d390d607d12ca6a69967679c21b3d2e84915be6926d1a5257477e7d1d95aea20 | blocks/168529.block | 864 | 1122 |
+| d781151a92e4a752ab39aea66b9dc1ed95c8ac57e4d3029aa80b4c4bd9f9c396 | transactions/d781151a92e4a752ab39aea66b9dc1ed95c8ac57e4d3029aa80b4c4bd9f9c396.tx | | |
+| dfbeca532c2de9a8d914df1f641647b26bb61f8ce213f212aefb653bd1424ffa | blocks/168526.block | 864 | 1236 |
+| e094d4e90423ec4695bbfe3d3e9a3eb4398105bcc4f13107590ba94ca47bed1d | blocks/168596.block | 864 | 520 |
+| ed4ef2749cf65cbcae080bebce461a2c04edb55b23da3bb71a68cbe21370d0ce | transactions/ed4ef2749cf65cbcae080bebce461a2c04edb55b23da3bb71a68cbe21370d0ce.tx | | |
+| f527628c1e06f9d77e2df0f85b567b9427e5b4b5cb2dfa6160cf364cefebc336 | blocks/168530.block | 864 | 680 |
+
 `musashi/protocol-parameters.json` is `cardano-cli dijkstra query
 protocol-parameters --output-json` from the chain that started 2026-09-07.
+That chain was respun on 2026-10-18, so the file is kept as recorded and
+`regen.sh` does not write it.
 
 Each hash is blake2b-256 of the header CBOR, and the transaction counts were
 read with Python's `cbor2` and `hashlib` rather than with pallas.
