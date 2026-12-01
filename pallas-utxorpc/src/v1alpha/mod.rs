@@ -450,6 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn an_output_with_an_inline_datum_maps_to_its_datum() {
+        let cbor = datum_fixture();
+        let block = pallas_traverse::MultiEraBlock::decode(&cbor).unwrap();
+        let tx = &block.txs()[0];
+        let output = &tx.outputs()[0];
+        let mapper = Mapper::new(NoLedger);
+
+        let datum = mapper.map_tx_datum_opt(output, Some(tx)).unwrap();
+
+        assert_eq!(
+            hex::encode(&datum.hash),
+            "58260815eb79c0e8168502dbe5c6e73ac0fa37b57fe2b0582f765778c9c63550"
+        );
+        assert_eq!(
+            datum.original_cbor,
+            prost::bytes::Bytes::from(vec![0x43, 0xd8, 0x79, 0x80])
+        );
+        assert_eq!(mapper.map_tx_datum(output, Some(tx)), datum);
+    }
+
+    #[test]
     fn a_datum_hash_maps_with_or_without_a_resolvable_payload() {
         let cbor = datum_fixture();
         let block = pallas_traverse::MultiEraBlock::decode(&cbor).unwrap();

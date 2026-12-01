@@ -1737,6 +1737,26 @@ mod tests {
     }
 
     #[test]
+    fn an_alonzo_redeemer_maps_the_bytes_its_block_holds() {
+        let cbor = hex::decode(include_str!("../../../test_data/alonzo7.block")).unwrap();
+        let block = trv::MultiEraBlock::decode(&cbor).unwrap();
+        let written: Vec<Vec<u8>> = [
+            "8400001864821906a41a00074534",
+            "84000101821906a41a00074534",
+            "8400021864821906a41a00074534",
+        ]
+        .into_iter()
+        .map(|x| hex::decode(x).unwrap())
+        .collect();
+
+        assert_eq!(
+            redeemer_cbor_of(&block.txs()[0]),
+            (Some(written[0].clone()), written),
+            "each Spend redeemer of the first transaction maps the bytes the block holds for it"
+        );
+    }
+
+    #[test]
     fn a_redeemer_map_entry_maps_its_key_and_value_bytes_as_a_pair() {
         let witness_set = hex::decode("a105a282000082182a8218010182010082182a820101").unwrap();
         let spend = hex::decode("8282000082182a82180101").unwrap();
