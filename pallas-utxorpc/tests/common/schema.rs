@@ -1,4 +1,4 @@
-//! The locations of a transaction that the Dijkstra CDDL defines.
+//! The locations of a transaction that a CDDL text defines.
 
 use std::collections::BTreeSet;
 
@@ -20,6 +20,12 @@ pub fn locations(text: &str) -> BTreeSet<Location> {
     out.extend(certs.iter().map(|n| Location::CertTag(group_tag(&doc, n))));
     out.extend(tags.into_iter().map(Location::RedeemerTag));
     out
+}
+
+/// The uint keys of the map rule `name` that the CDDL text defines.
+pub fn keys(text: &str, name: &str) -> Vec<u64> {
+    let doc = cddl::parser::cddl_from_str(text, false).expect("the CDDL parses");
+    map_keys(&doc, name)
 }
 
 /// The type choices of every type rule named `name`.

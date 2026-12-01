@@ -11,7 +11,7 @@ use u5c::governance_action::GovernanceAction as G;
 pub mod common;
 
 use common::transaction_view::{COMPARED, Comparison, compare, empty, parameter_changes};
-use common::{common, fixtures, hex_fixture, mapper};
+use common::{common, fixtures, hex_fixture, mapper, schema};
 
 const AUXILIARY: &str = "24142b446e6c06a121530bdd52d64ebef550af13fe022b8a9210032e925e9c48";
 const MINT: &str = "e094d4e90423ec4695bbfe3d3e9a3eb4398105bcc4f13107590ba94ca47bed1d";
@@ -437,13 +437,7 @@ fn cddl_parameter_keys(era: &str) -> usize {
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let (_, rule) = text
-        .split_once("\nprotocol_param_update =")
-        .unwrap_or_else(|| panic!("{path} has no protocol_param_update rule"));
-    let (rule, _) = rule.split_once('}').expect("the rule ends");
-    rule.lines()
-        .filter(|l| l.trim_start_matches([' ', '{', ',']).starts_with('?'))
-        .count()
+    schema::keys(&text, "protocol_param_update").len()
 }
 
 #[test]
