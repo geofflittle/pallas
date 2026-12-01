@@ -820,10 +820,65 @@ fn proposal(p: &u5c::GovernanceActionProposal) -> Value {
     })
 }
 
-/// The parameters an update sets, under the names the view prints, panicking on a set parameter without a name here.
-fn parameters(mut u: u5c::PParamsUpdate) -> Value {
+/// The parameters an update sets, under the names the view prints.
+fn parameters(u: u5c::PParamsUpdate) -> Value {
     use u5c::max_pledge_leverage_update::Update as Leverage;
     use u5c::peras_bootstrap_round_update::Update as Round;
+    let u5c::PParamsUpdate {
+        min_fee_coefficient,
+        min_fee_constant,
+        max_block_body_size,
+        max_tx_size,
+        max_block_header_size,
+        stake_key_deposit,
+        pool_deposit,
+        pool_retirement_epoch_bound,
+        desired_number_of_pools,
+        pool_influence,
+        monetary_expansion,
+        treasury_expansion,
+        min_pool_cost,
+        coins_per_utxo_byte,
+        cost_models: models,
+        prices: unit_prices,
+        max_execution_units_per_transaction,
+        max_execution_units_per_block,
+        max_value_size,
+        collateral_percentage,
+        max_collateral_inputs,
+        pool_voting_thresholds,
+        drep_voting_thresholds,
+        min_committee_size,
+        committee_term_limit,
+        governance_action_validity_period,
+        governance_action_deposit,
+        drep_deposit,
+        drep_inactivity_period,
+        min_fee_script_ref_cost_per_byte,
+        max_ref_script_size_per_block,
+        max_ref_script_size_per_tx,
+        ref_script_cost_stride,
+        ref_script_cost_multiplier,
+        max_pledge_leverage,
+        min_pool_margin,
+        leios_announcement_period_length,
+        leios_vote_period_length,
+        leios_diffusion_period_length,
+        leios_committee_size,
+        leios_quorum_stake_threshold,
+        max_endorser_block_references_size,
+        max_endorser_block_txs_size,
+        max_endorser_block_execution_units,
+        max_ref_script_size_per_endorser_block,
+        peras_min_candidate_block_age,
+        peras_healing_factor,
+        peras_cert_boost,
+        peras_target_committee_size,
+        peras_bootstrap_round,
+        peras_quorum_threshold_safety_margin,
+        ref_inputs_cost_per_multi_asset_policy,
+        ref_inputs_cost_per_datum_byte,
+    } = u;
     let coin = |c: u5c::BigInt| json!(natural(Some(&c)));
     let fraction = |r: u5c::RationalNumber| ratio(&r);
     let number = |n: u64| json!(n);
@@ -834,178 +889,139 @@ fn parameters(mut u: u5c::PParamsUpdate) -> Value {
             out.insert(name.into(), value);
         }
     };
-    set("txFeePerByte", u.min_fee_coefficient.take().map(coin));
-    set("txFeeFixed", u.min_fee_constant.take().map(coin));
-    set("maxBlockBodySize", u.max_block_body_size.take().map(number));
-    set("maxTxSize", u.max_tx_size.take().map(number));
-    set(
-        "maxBlockHeaderSize",
-        u.max_block_header_size.take().map(number),
-    );
-    set("stakeAddressDeposit", u.stake_key_deposit.take().map(coin));
-    set("stakePoolDeposit", u.pool_deposit.take().map(coin));
+    set("txFeePerByte", min_fee_coefficient.map(coin));
+    set("txFeeFixed", min_fee_constant.map(coin));
+    set("maxBlockBodySize", max_block_body_size.map(number));
+    set("maxTxSize", max_tx_size.map(number));
+    set("maxBlockHeaderSize", max_block_header_size.map(number));
+    set("stakeAddressDeposit", stake_key_deposit.map(coin));
+    set("stakePoolDeposit", pool_deposit.map(coin));
     set(
         "poolRetireMaxEpoch",
-        u.pool_retirement_epoch_bound.take().map(number),
+        pool_retirement_epoch_bound.map(number),
     );
-    set(
-        "stakePoolTargetNum",
-        u.desired_number_of_pools.take().map(number),
-    );
-    set("poolPledgeInfluence", u.pool_influence.take().map(fraction));
-    set(
-        "monetaryExpansion",
-        u.monetary_expansion.take().map(fraction),
-    );
-    set("treasuryCut", u.treasury_expansion.take().map(fraction));
-    set("minPoolCost", u.min_pool_cost.take().map(coin));
-    set("utxoCostPerByte", u.coins_per_utxo_byte.take().map(coin));
-    set("costModels", u.cost_models.take().map(cost_models));
-    set("executionUnitPrices", u.prices.take().map(prices));
+    set("stakePoolTargetNum", desired_number_of_pools.map(number));
+    set("poolPledgeInfluence", pool_influence.map(fraction));
+    set("monetaryExpansion", monetary_expansion.map(fraction));
+    set("treasuryCut", treasury_expansion.map(fraction));
+    set("minPoolCost", min_pool_cost.map(coin));
+    set("utxoCostPerByte", coins_per_utxo_byte.map(coin));
+    set("costModels", models.map(cost_models));
+    set("executionUnitPrices", unit_prices.map(prices));
     set(
         "maxTxExecutionUnits",
-        u.max_execution_units_per_transaction.take().map(units),
+        max_execution_units_per_transaction.map(units),
     );
     set(
         "maxBlockExecutionUnits",
-        u.max_execution_units_per_block.take().map(units),
+        max_execution_units_per_block.map(units),
     );
-    set("maxValueSize", u.max_value_size.take().map(number));
-    set(
-        "collateralPercentage",
-        u.collateral_percentage.take().map(number),
-    );
-    set(
-        "maxCollateralInputs",
-        u.max_collateral_inputs.take().map(number),
-    );
+    set("maxValueSize", max_value_size.map(number));
+    set("collateralPercentage", collateral_percentage.map(number));
+    set("maxCollateralInputs", max_collateral_inputs.map(number));
     set(
         "poolVotingThresholds",
-        u.pool_voting_thresholds
-            .take()
-            .map(|t| thresholds(&POOL_THRESHOLDS, t)),
+        pool_voting_thresholds.map(|t| thresholds(&POOL_THRESHOLDS, t)),
     );
     set(
         "dRepVotingThresholds",
-        u.drep_voting_thresholds
-            .take()
-            .map(|t| thresholds(&DREP_THRESHOLDS, t)),
+        drep_voting_thresholds.map(|t| thresholds(&DREP_THRESHOLDS, t)),
     );
-    set("committeeMinSize", u.min_committee_size.take().map(small));
-    set(
-        "committeeMaxTermLength",
-        u.committee_term_limit.take().map(number),
-    );
+    set("committeeMinSize", min_committee_size.map(small));
+    set("committeeMaxTermLength", committee_term_limit.map(number));
     set(
         "govActionLifetime",
-        u.governance_action_validity_period.take().map(number),
+        governance_action_validity_period.map(number),
     );
-    set(
-        "govActionDeposit",
-        u.governance_action_deposit.take().map(coin),
-    );
-    set("dRepDeposit", u.drep_deposit.take().map(coin));
-    set("dRepActivity", u.drep_inactivity_period.take().map(number));
+    set("govActionDeposit", governance_action_deposit.map(coin));
+    set("dRepDeposit", drep_deposit.map(coin));
+    set("dRepActivity", drep_inactivity_period.map(number));
     set(
         "minFeeRefScriptCostPerByte",
-        u.min_fee_script_ref_cost_per_byte.take().map(fraction),
+        min_fee_script_ref_cost_per_byte.map(fraction),
     );
     set(
         "maxRefScriptSizePerBlock",
-        u.max_ref_script_size_per_block.take().map(number),
+        max_ref_script_size_per_block.map(number),
     );
     set(
         "maxRefScriptSizePerTx",
-        u.max_ref_script_size_per_tx.take().map(number),
+        max_ref_script_size_per_tx.map(number),
     );
-    set(
-        "refScriptCostStride",
-        u.ref_script_cost_stride.take().map(number),
-    );
+    set("refScriptCostStride", ref_script_cost_stride.map(number));
     set(
         "refScriptCostMultiplier",
-        u.ref_script_cost_multiplier.take().map(fraction),
+        ref_script_cost_multiplier.map(fraction),
     );
     set(
         "maxPledgeLeverage",
-        u.max_pledge_leverage.take().map(|l| match l.update {
+        max_pledge_leverage.map(|l| match l.update {
             Some(Leverage::Leverage(r)) => ratio(&r),
             other => panic!("no view form seen for the pledge leverage {other:?}"),
         }),
     );
-    set("minPoolMargin", u.min_pool_margin.take().map(fraction));
+    set("minPoolMargin", min_pool_margin.map(fraction));
     set(
         "leiosAnnouncementPeriodLength",
-        u.leios_announcement_period_length.take().map(number),
+        leios_announcement_period_length.map(number),
     );
     set(
         "leiosVotePeriodLength",
-        u.leios_vote_period_length.take().map(number),
+        leios_vote_period_length.map(number),
     );
     set(
         "leiosDiffusionPeriodLength",
-        u.leios_diffusion_period_length.take().map(number),
+        leios_diffusion_period_length.map(number),
     );
-    set(
-        "leiosCommitteeSize",
-        u.leios_committee_size.take().map(small),
-    );
+    set("leiosCommitteeSize", leios_committee_size.map(small));
     set(
         "leiosQuorumStakeThreshold",
-        u.leios_quorum_stake_threshold.take().map(fraction),
+        leios_quorum_stake_threshold.map(fraction),
     );
     set(
         "maxEndorserBlockReferencesSize",
-        u.max_endorser_block_references_size.take().map(number),
+        max_endorser_block_references_size.map(number),
     );
     set(
         "maxEndorserBlockTxsSize",
-        u.max_endorser_block_txs_size.take().map(number),
+        max_endorser_block_txs_size.map(number),
     );
     set(
         "maxEndorserBlockExecutionUnits",
-        u.max_endorser_block_execution_units.take().map(units),
+        max_endorser_block_execution_units.map(units),
     );
     set(
         "maxRefScriptSizePerEndorserBlock",
-        u.max_ref_script_size_per_endorser_block.take().map(number),
+        max_ref_script_size_per_endorser_block.map(number),
     );
     set(
         "perasMinCandidateBlockAge",
-        u.peras_min_candidate_block_age.take().map(number),
+        peras_min_candidate_block_age.map(number),
     );
-    set(
-        "perasHealingFactor",
-        u.peras_healing_factor.take().map(fraction),
-    );
-    set("perasCertBoost", u.peras_cert_boost.take().map(small));
+    set("perasHealingFactor", peras_healing_factor.map(fraction));
+    set("perasCertBoost", peras_cert_boost.map(small));
     set(
         "perasTargetCommitteeSize",
-        u.peras_target_committee_size.take().map(small),
+        peras_target_committee_size.map(small),
     );
     set(
         "perasBootstrapRound",
-        u.peras_bootstrap_round.take().map(|r| match r.update {
+        peras_bootstrap_round.map(|r| match r.update {
             Some(Round::Round(n)) => json!(n),
             other => panic!("no view form seen for the bootstrap round {other:?}"),
         }),
     );
     set(
         "perasQuorumThresholdSafetyMargin",
-        u.peras_quorum_threshold_safety_margin.take().map(fraction),
+        peras_quorum_threshold_safety_margin.map(fraction),
     );
     set(
         "refInputsCostPerMultiAssetPolicy",
-        u.ref_inputs_cost_per_multi_asset_policy.take().map(coin),
+        ref_inputs_cost_per_multi_asset_policy.map(coin),
     );
     set(
         "refInputsCostPerDatumByte",
-        u.ref_inputs_cost_per_datum_byte.take().map(coin),
-    );
-    assert_eq!(
-        u,
-        u5c::PParamsUpdate::default(),
-        "a parameter update sets a field without a view name here"
+        ref_inputs_cost_per_datum_byte.map(coin),
     );
     Value::Object(out)
 }
