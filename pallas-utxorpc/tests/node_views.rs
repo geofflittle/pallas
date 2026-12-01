@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use pallas_traverse::{Era, MultiEraBlock, MultiEraTx};
 use pallas_utxorpc::v1::spec::cardano as u5c;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use u5c::governance_action::GovernanceAction as G;
 
 pub mod common;
@@ -110,16 +110,75 @@ fn comparisons<T>(
         .collect()
 }
 
-/// One line for each compared key whose u5c value differs from the node's, with both values written to stderr.
-fn differences(comparisons: &[(String, Comparison)]) -> Vec<String> {
-    comparisons
+/// How the value a schema serves at one key of one view differs from the node's value there.
+enum Served {
+    /// The node's value with the JSON at each pointer, which the node shows as the second text, served as the third.
+    Replaced(&'static [(&'static str, &'static str, &'static str)]),
+    /// The node's list with its items served in the order of the node indices given.
+    Reordered(&'static [usize]),
+}
+
+impl Served {
+    /// The value served where the node shows `node`, panicking where `node` is not the value this difference names.
+    fn value(&self, node: &Value) -> Value {
+        let json = |text: &str| serde_json::from_str::<Value>(text).expect("a JSON text");
+        match self {
+            Served::Replaced(replacements) => {
+                let mut served = node.clone();
+                for (pointer, shown, value) in *replacements {
+                    let at = served
+                        .pointer_mut(pointer)
+                        .unwrap_or_else(|| panic!("the node shows no {pointer} in {node}"));
+                    assert_eq!(*at, json(shown), "the node's {pointer}");
+                    *at = json(value);
+                }
+                served
+            }
+            Served::Reordered(order) => {
+                let items = node.as_array().expect("the node shows a list");
+                assert_eq!(items.len(), order.len(), "the node's items");
+                Value::Array(order.iter().map(|i| items[*i].clone()).collect())
+            }
+        }
+    }
+}
+
+/// A view, a key, how the value served there differs from the node's, and the mapper defect that makes it differ.
+struct Known {
+    id: &'static str,
+    key: &'static str,
+    served: Served,
+    cause: &'static str,
+}
+
+/// One line for each difference from the node that `known` does not name and for each entry of `known` that no longer shows.
+fn differences(comparisons: &[(String, Comparison)], known: &[Known]) -> Vec<String> {
+    let mut lines: Vec<String> = comparisons
         .iter()
-        .filter(|(_, c)| !c.agrees())
-        .map(|(id, c)| {
-            eprintln!("{id} {}\n  node {}\n  u5c  {}", c.key, c.node, c.u5c);
-            format!("{} differs in {id}", c.key)
+        .filter_map(|(id, c)| {
+            let entry = known.iter().find(|k| k.id == id && k.key == c.key);
+            let expected = entry.map_or_else(|| c.node.clone(), |k| k.served.value(&c.node));
+            if let Some(k) = entry.filter(|_| c.agrees()) {
+                return Some(format!(
+                    "{} in {id} agrees with the node although {}",
+                    k.key, k.cause
+                ));
+            }
+            (c.u5c != expected).then(|| {
+                eprintln!("{id} {}\n  node {}\n  u5c  {}", c.key, c.node, c.u5c);
+                format!("{} differs in {id}", c.key)
+            })
         })
-        .collect()
+        .collect();
+    for k in known {
+        if !comparisons
+            .iter()
+            .any(|(id, c)| id == k.id && c.key == k.key)
+        {
+            lines.push(format!("no view compares {} in {}", k.key, k.id));
+        }
+    }
+    lines
 }
 
 /// The difference lines of the keys whose u5c value changing the transaction `id` alters and the node's value then differs from.
@@ -400,7 +459,7 @@ fn unshown(comparisons: &[(String, Comparison)], empty: &[Comparison]) -> Vec<&'
 #[test]
 fn u5c_holds_what_the_node_shows_of_each_transaction() {
     let comparisons = comparisons(&mapped_txs(), compare);
-    let differences = differences(&comparisons);
+    let differences = differences(&comparisons, &[]);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let empty = empty();
     assert_eq!(empty.len(), COMPARED.len());
@@ -409,6 +468,37 @@ fn u5c_holds_what_the_node_shows_of_each_transaction() {
         unheld.is_empty(),
         "no node view holds a value for {unheld:?}"
     );
+}
+
+#[test]
+fn a_known_difference_no_view_compares_fails() {
+    let known = [Known {
+        id: PLAIN,
+        key: "fee",
+        served: Served::Reordered(&[]),
+        cause: "a test",
+    }];
+    assert_eq!(
+        differences(&[], &known),
+        vec![format!("no view compares fee in {PLAIN}")]
+    );
+}
+
+#[test]
+#[should_panic(expected = "the node's /0")]
+fn a_known_difference_the_node_does_not_show_fails() {
+    let c = Comparison {
+        key: "fee",
+        node: json!([1]),
+        u5c: json!([2]),
+    };
+    let known = [Known {
+        id: PLAIN,
+        key: "fee",
+        served: Served::Replaced(&[("/0", "3", "2")]),
+        cause: "a test",
+    }];
+    differences(&[(PLAIN.to_owned(), c)], &known);
 }
 
 /// The parameters of each parameter change a view prints beside those a schema renders for the same proposal.
@@ -773,16 +863,44 @@ macro_rules! before_v1_view_tests {
         #[test]
         fn u5c_holds_what_the_node_shows_of_each_transaction() {
             let comparisons = comparisons(&mapped_txs(), compare);
-            let known: Vec<String> = BEFORE_V1_KNOWN
-                .iter()
-                .map(|(key, id, _)| format!("{key} differs in {id}"))
-                .collect();
-            assert_eq!(differences(&comparisons), known);
+            let differences = differences(&comparisons, &BEFORE_V1_KNOWN);
+            assert!(differences.is_empty(), "{}", differences.join("\n"));
             let unheld = unshown(&comparisons, &empty());
             assert!(
                 unheld.is_empty(),
                 "no node view holds a value for {unheld:?}"
             );
+        }
+
+        #[test]
+        fn a_further_value_under_a_known_difference_differs() {
+            let mut comparisons = comparisons(&mapped_txs(), compare);
+            for (id, c) in &mut comparisons {
+                if BEFORE_V1_KNOWN.iter().any(|k| k.id == id && k.key == c.key) {
+                    c.u5c.as_array_mut().expect("a list").push(Value::Null);
+                }
+            }
+            let lines: Vec<String> = BEFORE_V1_KNOWN
+                .iter()
+                .map(|k| format!("{} differs in {}", k.key, k.id))
+                .collect();
+            assert_eq!(differences(&comparisons, &BEFORE_V1_KNOWN), lines);
+        }
+
+        #[test]
+        fn a_known_difference_that_no_longer_shows_fails() {
+            let mut comparisons = comparisons(&mapped_txs(), compare);
+            for (_, c) in &mut comparisons {
+                c.u5c = c.node.clone();
+            }
+            let lines: Vec<String> = BEFORE_V1_KNOWN
+                .iter()
+                .map(|k| {
+                    let (key, id, cause) = (k.key, k.id, k.cause);
+                    format!("{key} in {id} agrees with the node although {cause}")
+                })
+                .collect();
+            assert_eq!(differences(&comparisons, &BEFORE_V1_KNOWN), lines);
         }
 
         #[test]
@@ -817,28 +935,53 @@ macro_rules! before_v1_view_tests {
     };
 }
 
-/// The keys and views where a schema before v1 differs from the node, each beside the mapper defect that makes it differ.
-const BEFORE_V1_KNOWN: [(&str, &str, &str); 4] = [
-    (
-        "outputs",
-        WIDE_INTEGERS,
-        "the mapper cuts a Plutus integer to 64 bits",
-    ),
-    (
-        "redeemers",
-        WIDE_INTEGERS,
-        "the mapper cuts a Plutus integer to 64 bits",
-    ),
-    (
-        "withdrawals",
-        WITHDRAWALS,
-        "the mapper orders withdrawals by their bytes",
-    ),
-    (
-        "redeemers",
-        WITHDRAWALS,
-        "the mapper indexes reward redeemers by the byte order of the withdrawals",
-    ),
+/// The values where a schema before v1 differs from the node.
+const BEFORE_V1_KNOWN: [Known; 4] = [
+    Known {
+        id: WIDE_INTEGERS,
+        key: "outputs",
+        served: Served::Replaced(&[
+            (
+                "/0/datum/list/2/int",
+                "9223372036854775808",
+                "-9223372036854775808",
+            ),
+            ("/0/datum/list/3/int", "18446744073709551615", "-1"),
+            (
+                "/0/datum/list/6/int",
+                "-9223372036854775809",
+                "9223372036854775807",
+            ),
+            ("/0/datum/list/7/int", "-18446744073709551616", "0"),
+        ]),
+        cause: "the mapper cuts a Plutus integer to 64 bits",
+    },
+    Known {
+        id: WIDE_INTEGERS,
+        key: "redeemers",
+        served: Served::Replaced(&[(
+            "/0/redeemer/data",
+            r#""List [I 0,I 9223372036854775807,I 9223372036854775808,I 18446744073709551615,I (-1),I (-9223372036854775808),I (-9223372036854775809),I (-18446744073709551616),I 664613997892457936451903530140172289]""#,
+            r#""List [I 0,I 9223372036854775807,I (-9223372036854775808),I (-1),I (-1),I (-9223372036854775808),I 9223372036854775807,I 0,I 664613997892457936451903530140172289]""#,
+        )]),
+        cause: "the mapper cuts a Plutus integer to 64 bits",
+    },
+    Known {
+        id: WITHDRAWALS,
+        key: "withdrawals",
+        served: Served::Reordered(&[1, 2, 0]),
+        cause: "the mapper orders withdrawals by their bytes",
+    },
+    Known {
+        id: WITHDRAWALS,
+        key: "redeemers",
+        served: Served::Replaced(&[(
+            "/0/purpose/withdrawing reward from script address/credential",
+            r#"{"scriptHash":"186e32faa80a26810392fda6d559c7ed4721a65ce1c9d4ef3e1c87b4"}"#,
+            r#"{"keyHash":"2677345d50bdf8e8a8d526f34bace938c51b8bdff2dbd8b420a26227"}"#,
+        )]),
+        cause: "the mapper indexes reward redeemers by the byte order of the withdrawals",
+    },
 ];
 
 /// The views compared with what the v1beta mapper holds of each transaction.
