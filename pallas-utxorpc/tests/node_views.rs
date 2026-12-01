@@ -118,7 +118,16 @@ fn int(v: i64) -> Option<u5c::BigInt> {
 type Change = (&'static str, &'static str, fn(&mut u5c::Tx));
 
 /// One change for each compared key.
-const CHANGES: [Change; 12] = [
+const CHANGES: [Change; 16] = [
+    ("inputs", PLAIN, |tx| shared(tx).inputs[0].output_index += 1),
+    ("outputs", PLAIN, |tx| shared(tx).outputs[0].coin = int(1)),
+    ("collateral inputs", SPEND, |tx| {
+        tx.collateral.as_mut().expect("collateral").collateral[0].output_index += 1
+    }),
+    ("return collateral", PROPOSAL, |tx| {
+        let c = tx.collateral.as_mut().expect("collateral");
+        c.collateral_return.as_mut().expect("a return").coin = int(1)
+    }),
     ("fee", PLAIN, |tx| tx.fee = int(1)),
     ("validity range", SPEND, |tx| {
         shared(tx).validity.as_mut().expect("a validity").start = Some(1)

@@ -11,7 +11,11 @@ use super::effects::natural;
 use super::values::{Token, u5c_datum};
 
 /// The view keys this comparison renders from u5c.
-pub const COMPARED: [&str; 12] = [
+pub const COMPARED: [&str; 16] = [
+    "inputs",
+    "outputs",
+    "collateral inputs",
+    "return collateral",
     "fee",
     "validity range",
     "metadata",
@@ -27,20 +31,10 @@ pub const COMPARED: [&str; 12] = [
 ];
 
 /// The view keys this comparison leaves unjudged, each beside the reason.
-pub const UNJUDGED: [(&str, &str); 11] = [
+pub const UNJUDGED: [(&str, &str); 7] = [
     (
         "era",
         "the era of the block, which u5c holds outside the transaction",
-    ),
-    ("inputs", "body key 0, which the state replay judges"),
-    ("outputs", "body key 1, which the state replay judges"),
-    (
-        "collateral inputs",
-        "body key 13, which the state replay judges",
-    ),
-    (
-        "return collateral",
-        "body key 16, which the state replay judges",
     ),
     (
         "total collateral",
@@ -147,6 +141,12 @@ fn node_value(key: &str, value: &Value) -> Value {
                 })
                 .collect(),
         ),
+        "inputs" | "collateral inputs" => sorted(
+            value
+                .as_array()
+                .unwrap_or_else(|| panic!("the view {key} are a list"))
+                .clone(),
+        ),
         "auxiliary scripts" => match value {
             Value::Null => Value::Null,
             Value::String(shown) => node_scripts(shown),
@@ -193,7 +193,14 @@ fn sorted(mut values: Vec<Value>) -> Value {
 fn render(key: &str, tx: &u5c::Tx) -> Value {
     let c = common(tx);
     let aux = c.auxiliary.as_ref();
+    let collateral = tx.collateral.as_ref();
     match key {
+        "inputs" => inputs(&c.inputs),
+        "outputs" => Value::Array(c.outputs.iter().map(output).collect()),
+        "collateral inputs" => inputs(collateral.map_or(&[], |c| &c.collateral)),
+        "return collateral" => collateral
+            .and_then(|c| c.collateral_return.as_ref())
+            .map_or(Value::Null, output),
         "fee" => json!(format!("{} Lovelace", natural(tx.fee.as_ref()))),
         "validity range" => {
             let v = c.validity.clone().unwrap_or_default();
@@ -239,11 +246,7 @@ fn render(key: &str, tx: &u5c::Tx) -> Value {
                     let assets: Map<String, Value> = m
                         .assets
                         .iter()
-                        .map(|a| {
-                            let ascii: String = a.name.iter().map(|b| *b as char).collect();
-                            let name = format!("asset {} ({ascii})", hex::encode(&a.name));
-                            (name, json!(quantity(a.quantity.as_ref())))
-                        })
+                        .map(|a| (asset_name(&a.name), json!(quantity(a.quantity.as_ref()))))
                         .collect();
                     (format!("policy {}", hex::encode(&m.policy_id)), Value::Object(assets))
                 })
@@ -298,6 +301,68 @@ fn network(reward_account: &[u8]) -> &'static str {
         0 => "Testnet",
         1 => "Mainnet",
         other => panic!("the network id {other}"),
+    }
+}
+
+/// An input as the view names it, its transaction id and its index joined by a hash sign.
+fn input(i: &u5c::TxInput) -> String {
+    format!("{}#{}", hex::encode(&i.tx_hash), i.output_index)
+}
+
+/// A set of inputs in the view's form, sorted since a set holds no order.
+fn inputs(inputs: &[u5c::TxInput]) -> Value {
+    sorted(inputs.iter().map(|i| json!(input(i))).collect())
+}
+
+/// An asset name as the view prints it, in hex and then in ASCII.
+fn asset_name(name: &[u8]) -> String {
+    let ascii: String = name.iter().map(|b| *b as char).collect();
+    format!("asset {} ({ascii})", hex::encode(name))
+}
+
+/// An output in the form the view prints, panicking on an address, datum or script form no view shows.
+fn output(o: &u5c::TxOutput) -> Value {
+    let a = &o.address[..];
+    let header = *a.first().expect("an address");
+    if !matches!(header >> 4, 6 | 7) {
+        panic!("no view form seen for the address header {header:#04x}");
+    }
+    if let Some(s) = &o.script {
+        panic!("no view form seen for the reference script {s:?}");
+    }
+    let payment = if header & 0x10 != 0 {
+        "payment credential script hash"
+    } else {
+        "payment credential key hash"
+    };
+    let mut amount = Map::new();
+    amount.insert("lovelace".into(), json!(natural(o.coin.as_ref())));
+    for m in &o.assets {
+        let policy = amount
+            .entry(format!("policy {}", hex::encode(&m.policy_id)))
+            .or_insert_with(|| json!({}));
+        for x in &m.assets {
+            policy[asset_name(&x.name)] = json!(natural(x.quantity.as_ref()));
+        }
+    }
+    json!({
+        "address": Address::from_bytes(a).expect("an address").to_bech32().expect("bech32"),
+        "address era": "Shelley",
+        "amount": amount,
+        "datum": datum(o.datum.as_ref()),
+        "network": network(a),
+        payment: hex::encode(&a[1..]),
+        "reference script": null,
+        "stake reference": null,
+    })
+}
+
+/// The datum of an output in the form the view prints, panicking on a form no view shows.
+fn datum(d: Option<&u5c::Datum>) -> Value {
+    match d {
+        None => Value::Null,
+        Some(d) if d.hash.is_empty() && d.payload.is_none() => Value::Null,
+        Some(d) => panic!("no view form seen for the datum {d:?}"),
     }
 }
 
@@ -681,17 +746,10 @@ fn parameters(mut u: u5c::PParamsUpdate) -> Value {
 fn redeemer(c: &u5c::TxCommon, r: &u5c::Redeemer) -> Value {
     let i = r.index as usize;
     let (kind, target) = match r.purpose {
-        1 => {
-            let input = at(&c.inputs, i);
-            (
-                "spending script witnessed input",
-                json!(format!(
-                    "{}#{}",
-                    hex::encode(&input.tx_hash),
-                    input.output_index
-                )),
-            )
-        }
+        1 => (
+            "spending script witnessed input",
+            json!(input(at(&c.inputs, i))),
+        ),
         2 => (
             "minting currency with policy id",
             json!(hex::encode(&at(&c.mint, i).policy_id)),
