@@ -260,6 +260,40 @@ pub fn pool_bls<'a>(keys: impl IntoIterator<Item = Option<(&'a [u8], &'a [u8])>>
     Held::Digest(*Hasher::<256>::hash(&out))
 }
 
+/// The digest of byte strings in order, each prefixed by its length.
+pub fn parts_digest<B: AsRef<[u8]>>(parts: impl IntoIterator<Item = B>) -> Held {
+    let mut out = vec![];
+    for b in parts {
+        let b = b.as_ref();
+        out.extend((b.len() as u64).to_be_bytes());
+        out.extend(b);
+    }
+    Held::Digest(*Hasher::<256>::hash(&out))
+}
+
+/// The digest of an endorser block announcement, its hash and its size.
+fn announcement(d: &mut Decoder) -> Held {
+    let mut parts = vec![];
+    each_item(d, |d, i| {
+        let part = match i {
+            0 => byte_string(d),
+            _ => {
+                let size = d.u64().expect("an endorser block size");
+                size.to_be_bytes().into()
+            }
+        };
+        parts.push(part);
+    });
+    parts_digest(parts)
+}
+
+/// The digest of a Leios certificate, its signers and its signature.
+fn leios_certificate(d: &mut Decoder) -> Held {
+    let mut parts = vec![];
+    each_item(d, |d, _| parts.push(byte_string(d)));
+    parts_digest(parts)
+}
+
 pub(crate) fn byte_string(d: &mut Decoder) -> Vec<u8> {
     skip_tags(d);
     let mut out = vec![];
@@ -471,7 +505,10 @@ pub fn scan(block: &[u8]) -> BlockScan {
         0 => each_item(d, |d, h| {
             if h == 0 {
                 each_item(d, |d, pos| {
-                    let held = held(d);
+                    let held = match pos {
+                        11 if !is_null(d) => announcement(d),
+                        _ => held(d),
+                    };
                     out.held.push((Location::HeaderBody(pos), held));
                 });
             } else {
@@ -486,6 +523,13 @@ pub fn scan(block: &[u8]) -> BlockScan {
                     n += 1;
                 });
                 out.held.push((Location::BlockBody(0), Held::Count(n)));
+            } else if pos == 1 {
+                let held = if is_null(d) {
+                    held(d)
+                } else {
+                    leios_certificate(d)
+                };
+                out.held.push((Location::BlockBody(1), held));
             } else if is_null(d) {
                 d.skip().expect("null");
             } else {
@@ -646,10 +690,20 @@ pub fn agrees(
             Some(held == Held::Bool(header.body_contains_leios_certificate))
         }
         Location::HeaderBody(11) => {
-            Some(matches!(held, Held::Count(2)) == header.endorser_block_announcement.is_some())
+            let served = header.endorser_block_announcement.as_ref().map(|a| {
+                let size = u64::from(a.references_size).to_be_bytes();
+                parts_digest([&a.references_hash[..], &size[..]])
+            });
+            Some(held == served.unwrap_or(Held::Other))
         }
         Location::BlockBody(0) => Some(count_eq(held, body.tx.len())),
-        Location::BlockBody(1) => Some(body.leios_certificate.is_some()),
+        Location::BlockBody(1) => {
+            let served = body
+                .leios_certificate
+                .as_ref()
+                .map(|c| parts_digest([&c.signers[..], &c.signature[..]]));
+            Some(held == served.unwrap_or(Held::Other))
+        }
         Location::BlockBody(2) => Some(!body.peras_certificate.is_empty()),
         Location::HeaderBody(_) | Location::BlockBody(_) => None,
         _ => match tx {

@@ -7,7 +7,7 @@ use pallas_utxorpc::v1::spec::cardano as u5c;
 
 pub mod common;
 
-use common::coverage::{Coverage, EXCLUDED, Location};
+use common::coverage::{Coverage, EXCLUDED, Held, Location, scan};
 use common::effects;
 use common::fields::{self, Case, IdVerdict};
 use common::model::AccountOp;
@@ -675,6 +675,79 @@ fn coverage_fails_a_planted_leios_certificate_drop() {
     let after = m.coverage();
     assert_eq!(after.tallies[&Location::BlockBody(1)].disagreements, 1);
     assert!(failing(&after).contains(&Location::BlockBody(1)));
+}
+
+/// The fixture blocks that hold an endorser block announcement or a Leios certificate, each with the location that holds it.
+const LEIOS_VALUES: [(u64, Location); 5] = [
+    (104949, Location::BlockBody(1)),
+    (104960, Location::HeaderBody(11)),
+    (142022, Location::HeaderBody(11)),
+    (142088, Location::HeaderBody(11)),
+    (142088, Location::BlockBody(1)),
+];
+
+#[test]
+fn coverage_holds_the_value_of_each_announcement_and_leios_certificate() {
+    let mut found = vec![];
+    for number in fixture_blocks() {
+        let m = mapped(number);
+        let c = m.coverage();
+        for (l, held) in scan(inner_block(&m.raw)).held {
+            if matches!(l, Location::HeaderBody(11) | Location::BlockBody(1))
+                && matches!(held, Held::Digest(_))
+            {
+                let t = &c.tallies[&l];
+                assert!(!t.fails(), "block {number} {l:?} {t:?}");
+                found.push((number, l));
+            }
+        }
+    }
+    assert_eq!(found, LEIOS_VALUES);
+}
+
+fn announced(b: &mut u5c::Block) -> &mut u5c::EndorserBlockAnnouncement {
+    b.header
+        .as_mut()
+        .and_then(|h| h.endorser_block_announcement.as_mut())
+        .expect("an endorser block announcement")
+}
+
+fn certified(b: &mut u5c::Block) -> &mut u5c::LeiosCertificate {
+    b.body
+        .as_mut()
+        .and_then(|b| b.leios_certificate.as_mut())
+        .expect("a Leios certificate")
+}
+
+#[test]
+fn coverage_fails_each_changed_leios_value() {
+    type Change = fn(&mut u5c::Block);
+    let changes: [(u64, Location, Change); 5] = [
+        (142088, Location::HeaderBody(11), |b| {
+            announced(b).references_size += 1
+        }),
+        (142088, Location::HeaderBody(11), |b| {
+            announced(b).references_hash.truncate(31)
+        }),
+        (142088, Location::BlockBody(1), |b| {
+            let c = certified(b);
+            std::mem::swap(&mut c.signers, &mut c.signature);
+        }),
+        (104966, Location::HeaderBody(11), |b| {
+            let header = b.header.as_mut().expect("a header");
+            header.endorser_block_announcement = Some(Default::default());
+        }),
+        (104966, Location::BlockBody(1), |b| {
+            b.body.as_mut().expect("a body").leios_certificate = Some(Default::default());
+        }),
+    ];
+    for (number, l, change) in changes {
+        let mut m = mapped(number);
+        assert!(!m.coverage().tallies[&l].fails(), "block {number} {l:?}");
+        change(&mut m.u5c);
+        let after = m.coverage();
+        assert_eq!(after.tallies[&l].disagreements, 1, "block {number} {l:?}");
+    }
 }
 
 #[test]
