@@ -181,12 +181,12 @@ fn differences(comparisons: &[(String, Comparison)], known: &[Known]) -> Vec<Str
     lines
 }
 
-/// The difference lines of the keys whose u5c value changing the transaction `id` alters and the node's value then differs from.
+/// One line for each compared key that `change`, applied to the transaction `id`, alters to a value the node does not show.
 fn added(id: &str, change: fn(&mut u5c::Tx)) -> Vec<String> {
     added_in(mapped_txs(), compare, id, change)
 }
 
-/// The difference lines of the keys whose value changing the transaction `id` of `txs` alters and the node's value then differs from.
+/// One line for each compared key that `change`, applied to the transaction `id` of `txs`, alters to a value the node does not show.
 fn added_in<T>(
     mut txs: BTreeMap<String, T>,
     compare: fn(&Value, &T) -> Vec<Comparison>,
