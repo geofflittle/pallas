@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
+use num_bigint::BigInt;
+use num_rational::BigRational;
 use pallas_codec::utils::Nullable;
 use pallas_primitives::{ExUnitPrices, ExUnits, RationalNumber, conway, dijkstra};
 use pallas_traverse::OriginalHash;
 use pallas_utxorpc::v1::spec::cardano as u5c;
 use pallas_validate::utils::{ConwayProtParams, DijkstraProtParams};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::common;
 use super::node::Pool;
@@ -336,7 +338,7 @@ pub fn dijkstra_params(x: &Value, genesis: &Value) -> DijkstraProtParams {
 
 fn ratio(x: &Option<u5c::RationalNumber>) -> Value {
     match x {
-        Some(r) => json!(f64::from(r.numerator) / f64::from(r.denominator)),
+        Some(r) => json!({"numerator": r.numerator, "denominator": r.denominator}),
         None => Value::Null,
     }
 }
@@ -801,21 +803,56 @@ pub const NODE_KEYS_WITH_FIELD: [&str; 54] = [
     "refInputsCostPerDatumByte",
 ];
 
-/// Tells whether two parameter values are both present and agree, numbers to a relative tolerance of one part in a billion.
+/// Tells whether two parameter values are both present and equal, numbers as exact rationals.
 pub fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Null, _) | (_, Value::Null) => false,
-        (Value::Number(x), Value::Number(y)) => {
-            let (x, y) = (x.as_f64().expect("a number"), y.as_f64().expect("a number"));
-            (x - y).abs() <= 1e-9 * x.abs().max(y.abs())
-        }
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::String(x), Value::String(y)) => x == y,
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b))
         }
-        (Value::Object(x), Value::Object(y)) => {
+        (Value::Object(x), Value::Object(y)) if !is_fraction(x) && !is_fraction(y) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
         }
-        _ => a == b,
+        _ => exact_rational(a)
+            .zip(exact_rational(b))
+            .is_some_and(|(x, y)| x == y),
+    }
+}
+
+/// Tells whether an object has exactly the numerator and denominator keys the node prints for a ratio whose decimal does not end within 19 places.
+fn is_fraction(x: &Map<String, Value>) -> bool {
+    x.len() == 2 && x.contains_key("numerator") && x.contains_key("denominator")
+}
+
+/// Reads a JSON number from its decimal text, or a numerator and denominator object of integers, as an exact rational.
+fn exact_rational(x: &Value) -> Option<BigRational> {
+    match x {
+        Value::Number(n) => {
+            let text = n.to_string();
+            let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+                Some((m, e)) => (m, e.parse::<i64>().ok()?),
+                None => (text.as_str(), 0),
+            };
+            let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let digits: BigInt = format!("{whole}{fraction}").parse().ok()?;
+            let scale = exponent.checked_sub(i64::try_from(fraction.len()).ok()?)?;
+            let power = BigInt::from(10).pow(u32::try_from(scale.unsigned_abs()).ok()?);
+            Some(if scale >= 0 {
+                BigRational::from_integer(digits * power)
+            } else {
+                BigRational::new(digits, power)
+            })
+        }
+        Value::Object(o) if is_fraction(o) => {
+            let integer = |k: &str| match &o[k] {
+                Value::Number(n) => n.to_string().parse::<BigInt>().ok(),
+                _ => None,
+            };
+            let (numerator, denominator) = (integer("numerator")?, integer("denominator")?);
+            (denominator != BigInt::ZERO).then(|| BigRational::new(numerator, denominator))
+        }
+        _ => None,
     }
 }
 

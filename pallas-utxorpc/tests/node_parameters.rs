@@ -188,6 +188,100 @@ fn a_parameter_that_differs_from_the_node_is_named() {
     assert_eq!(named, vec!["max_tx_size", "drep_voting_thresholds"]);
 }
 
+fn text(x: &str) -> Value {
+    serde_json::from_str(x).expect("a JSON text")
+}
+
+fn fraction(numerator: i64, denominator: u64) -> Value {
+    json!({"numerator": numerator, "denominator": denominator})
+}
+
+#[test]
+fn same_holds_equal_numbers_in_every_form_the_node_prints() {
+    assert!(fields::same(&text("5.77e-2"), &fraction(577, 10000)));
+    assert!(fields::same(&text("7.21e-5"), &text("0.0000721")));
+    assert!(fields::same(&text("1.2"), &fraction(6, 5)));
+    assert!(fields::same(&fraction(1, 3), &fraction(2, 6)));
+    assert!(fields::same(&text("-12"), &text("-12")));
+    assert!(fields::same(
+        &text("18446744073709551615"),
+        &text("18446744073709551615")
+    ));
+    assert!(fields::same(
+        &json!({"priceMemory": fraction(577, 10000)}),
+        &json!({"priceMemory": text("5.77e-2")})
+    ));
+}
+
+#[test]
+fn same_names_an_integer_one_apart() {
+    assert!(!fields::same(&text("100000000000"), &text("100000000001")));
+    assert!(!fields::same(
+        &text("18446744073709551615"),
+        &text("18446744073709551614")
+    ));
+    assert!(!fields::same(&text("-12"), &text("12")));
+}
+
+#[test]
+fn same_names_a_ratio_apart_past_the_nineteenth_decimal() {
+    assert!(!fields::same(
+        &text("0.3333333333333333333"),
+        &text("0.33333333333333333333")
+    ));
+    assert!(!fields::same(
+        &text("0.3333333333333333333"),
+        &fraction(1, 3)
+    ));
+    assert!(!fields::same(
+        &text("5.77e-2"),
+        &fraction(577_000_001, 10_000_000_000)
+    ));
+}
+
+#[test]
+fn same_fails_a_value_outside_its_classes() {
+    assert!(!fields::same(&Value::Null, &Value::Null));
+    assert!(!fields::same(&json!("5"), &json!(5)));
+    assert!(!fields::same(&json!(true), &json!(1)));
+    assert!(!fields::same(&fraction(1, 0), &fraction(1, 0)));
+    assert!(!fields::same(
+        &json!({"numerator": 1.5, "denominator": 2}),
+        &json!({"numerator": 1.5, "denominator": 2})
+    ));
+    assert!(!fields::same(
+        &fraction(1, 2),
+        &json!({"memory": 1, "steps": 2})
+    ));
+}
+
+#[test]
+fn a_deposit_fifty_lovelace_off_is_named() {
+    let mut mapped = conway_with_every_field();
+    let deposit = uint(&node(), "govActionDeposit");
+    mapped.governance_action_deposit = Some(u5c::BigInt {
+        big_int: Some(u5c::big_int::BigInt::Int((deposit + 50) as i64)),
+    });
+    assert_eq!(
+        names(fields::param_mismatches(&mapped, &node())),
+        vec!["governance_action_deposit"]
+    );
+}
+
+#[test]
+fn endorser_block_steps_a_hundred_off_are_named() {
+    let mut mapped = conway_with_every_field();
+    mapped
+        .max_endorser_block_execution_units
+        .as_mut()
+        .expect("endorser block units")
+        .steps += 100;
+    assert_eq!(
+        names(fields::param_mismatches(&mapped, &node())),
+        vec!["max_endorser_block_execution_units"]
+    );
+}
+
 #[test]
 fn node_keys_without_a_field_leave_out_every_compared_key() {
     let pp = node();
