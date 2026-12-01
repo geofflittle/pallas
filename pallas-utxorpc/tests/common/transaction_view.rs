@@ -76,7 +76,7 @@ fn held_keys(unheld: &[(&str, &str)]) -> Vec<&'static str> {
         .collect()
 }
 
-/// Each compared key a schema holds beside the node's value, reduced by `held` to what the schema can hold, and the value `render` gives it, panicking on a view key neither list names.
+/// Each compared key a schema holds beside the node's value reduced by `held` and the value `render` gives it, panicking on a view key neither list names.
 fn compare_with(
     view: &Value,
     unheld: &[(&str, &str)],

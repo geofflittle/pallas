@@ -197,7 +197,7 @@ fn attached(p: &Pair) -> Vec<Attached> {
     out
 }
 
-/// One line for each redeemer served for the transaction `id` whose bytes are not the bytes the block writes for it in `written`, or whose place in the witness set differs, judging the witness set only where the schema serves one.
+/// One line for each redeemer served for the transaction `id` whose bytes or witness set place differ from what `written` holds, a witness set of `None` unjudged.
 fn redeemer_lines(
     id: &str,
     written: Option<&block_bytes::Redeemers>,
@@ -271,7 +271,7 @@ struct ServedRedeemers {
     attached: Vec<Attached>,
 }
 
-/// One line for each redeemer a schema before v1 serves, as `served` reads it from the block, whose bytes or place differ from what the block writes, beside the number of served redeemers judged at each kind of site, panicking unless the schema serves the transactions the block writes in their order.
+/// The redeemer difference lines of what `served` reads from each block, beside the number of served redeemers judged at each kind of site.
 fn schema_redeemer_differences(
     served: impl Fn(&MultiEraBlock) -> Vec<ServedRedeemers>,
 ) -> (Vec<String>, BTreeMap<String, usize>) {
