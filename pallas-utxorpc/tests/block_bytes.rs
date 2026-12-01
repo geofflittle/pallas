@@ -2,6 +2,7 @@
 #![cfg(feature = "unstable")]
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use pallas_codec::minicbor::Decoder;
 use pallas_codec::minicbor::data::Type;
@@ -14,12 +15,23 @@ pub mod common;
 
 use common::block_bytes::{self, Length, Redeemer, Transaction, Written};
 use common::tx_fields::{self, BODY_KEYS, WITNESS_KEYS};
-use common::{common, fixtures, hex_fixture, inner_block, mapper};
+use common::{common, fixtures, hex_fixture, mapper};
 
-/// The raw `[era, block]` records of the fixture blocks with the u5c block mapped from each, by block file name.
+/// The mainnet blocks of the top level test data that hold a transaction with more than one redeemer.
+const MAINNET: [&str; 2] = ["babbage9", "u5c1"];
+
+/// The path of the top level test data block `name`.
+fn mainnet_block(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../test_data")
+        .join(format!("{name}.block"))
+}
+
+/// The raw `[era, block]` records of the Musashi blocks and then the mainnet blocks with the u5c block mapped from each, by block file name.
 fn blocks() -> Vec<(String, Vec<u8>, u5c::Block)> {
     fixtures("blocks")
         .into_iter()
+        .chain(MAINNET.map(mainnet_block))
         .map(|path| {
             let raw = hex_fixture(&path);
             let block = MultiEraBlock::decode(&raw).expect("a block");
@@ -69,7 +81,7 @@ fn pair<'b>(
 fn pairs(blocks: &[(String, Vec<u8>, u5c::Block)]) -> Vec<Pair<'_>> {
     let mut out = Vec::new();
     for (name, raw, mapped) in blocks {
-        let written = block_bytes::transactions(inner_block(raw));
+        let written = block_bytes::transactions(raw);
         let served = mapped.body.as_ref().map(|b| b.tx.as_slice()).unwrap_or(&[]);
         assert_eq!(
             written.len(),
@@ -467,6 +479,19 @@ fn the_fixtures_hold_each_class_the_checks_judge() {
         missing.is_empty(),
         "no fixture transaction holds {missing:?}"
     );
+}
+
+#[test]
+fn each_mainnet_block_holds_a_transaction_with_more_than_one_redeemer() {
+    let blocks = blocks();
+    for name in MAINNET {
+        let block: Vec<_> = blocks.iter().filter(|b| b.0 == name).cloned().collect();
+        let classes = classes(&pairs(&block));
+        assert!(
+            classes.contains_key("transactions with more than one redeemer"),
+            "mainnet block {name} holds no transaction with more than one redeemer"
+        );
+    }
 }
 
 /// The witness set keys of the sub transactions the fixtures hold, the Plutus V1, V2 and V3 script keys absent since cardano-cli refuses those scripts in a sub transaction.

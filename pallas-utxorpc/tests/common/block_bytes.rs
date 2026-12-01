@@ -1,4 +1,4 @@
-//! The bytes a Dijkstra block holds for each body and witness set entry, the redeemers and the auxiliary data of each transaction, cut where minicbor reads each item's end.
+//! The bytes a block holds for each body and witness set entry, the redeemers and the auxiliary data of each transaction, cut where minicbor reads each item's end.
 
 use pallas_codec::minicbor::Decoder;
 use pallas_codec::minicbor::data::Type;
@@ -50,16 +50,34 @@ pub struct Transaction<'b> {
     pub subs: Vec<Transaction<'b>>,
 }
 
-/// Reads each transaction of the Dijkstra block `block`, the array of header and body.
-pub fn transactions(block: &[u8]) -> Vec<Transaction<'_>> {
+/// Reads each transaction of the `[era, block]` record `record`, an Alonzo, Babbage, Conway or Dijkstra block.
+pub fn transactions(record: &[u8]) -> Vec<Transaction<'_>> {
+    let d = &mut Decoder::new(record);
+    d.array().expect("an era wrapper");
     let mut out = Vec::new();
-    each_item(&mut Decoder::new(block), |d, part| match part {
-        1 => each_item(d, |d, pos| match pos {
-            0 => each_item(d, |d, _| out.push(transaction(d))),
-            _ => d.skip().expect("a certificate"),
+    match d.u64().expect("an era") {
+        5..=7 => each_item(d, |d, part| match part {
+            1 => each_item(d, |d, _| {
+                let mut t = Transaction::default();
+                body(d, &mut t);
+                out.push(t);
+            }),
+            2 => each_item(d, |d, i| witness_set(d, &mut out[i as usize])),
+            3 => each_entry(d, |d, i| {
+                let i = i.expect("a transaction index") as usize;
+                out[i].auxiliary_data = Some(item(d));
+            }),
+            _ => d.skip().expect("a header or the invalid transactions"),
         }),
-        _ => d.skip().expect("a header"),
-    });
+        8 => each_item(d, |d, part| match part {
+            1 => each_item(d, |d, pos| match pos {
+                0 => each_item(d, |d, _| out.push(transaction(d))),
+                _ => d.skip().expect("a certificate"),
+            }),
+            _ => d.skip().expect("a header"),
+        }),
+        era => panic!("no block layout is read for era {era}"),
+    }
     out
 }
 
@@ -84,37 +102,45 @@ fn tag_and_index(written: &[u8]) -> (u64, u64) {
 fn transaction<'b>(d: &mut Decoder<'b>) -> Transaction<'b> {
     let mut out = Transaction::default();
     each_item(d, |d, part| match part {
-        0 => {
-            let start = d.position();
-            each_entry(d, |d, key| {
-                let at = d.position();
-                match key {
-                    Some(7) => out.auxiliary_data_hash = Some(d.bytes().expect("a hash")),
-                    Some(11) => out.script_data_hash = Some(d.bytes().expect("a hash")),
-                    Some(23) => each_item(d, |d, _| out.subs.push(transaction(d))),
-                    _ => d.skip().expect("a body value"),
-                }
-                if let Some(k) = key {
-                    out.body_entries.push((k, &d.input()[at..d.position()]));
-                }
-            });
-            out.body = &d.input()[start..d.position()];
-        }
-        1 => each_entry(d, |d, key| {
-            let at = d.position();
-            match key {
-                Some(5) => out.redeemers = Some(redeemers(d)),
-                _ => d.skip().expect("a witness"),
-            }
-            if let Some(k) = key {
-                out.witness_entries.push((k, &d.input()[at..d.position()]));
-            }
-        }),
+        0 => body(d, &mut out),
+        1 => witness_set(d, &mut out),
         2 if is_null(d) => d.skip().expect("null"),
         2 => out.auxiliary_data = Some(item(d)),
         _ => d.skip().expect("a validity flag"),
     });
     out
+}
+
+/// Reads the transaction body at the decoder into `out`.
+fn body<'b>(d: &mut Decoder<'b>, out: &mut Transaction<'b>) {
+    let start = d.position();
+    each_entry(d, |d, key| {
+        let at = d.position();
+        match key {
+            Some(7) => out.auxiliary_data_hash = Some(d.bytes().expect("a hash")),
+            Some(11) => out.script_data_hash = Some(d.bytes().expect("a hash")),
+            Some(23) => each_item(d, |d, _| out.subs.push(transaction(d))),
+            _ => d.skip().expect("a body value"),
+        }
+        if let Some(k) = key {
+            out.body_entries.push((k, &d.input()[at..d.position()]));
+        }
+    });
+    out.body = &d.input()[start..d.position()];
+}
+
+/// Reads the witness set at the decoder into `out`.
+fn witness_set<'b>(d: &mut Decoder<'b>, out: &mut Transaction<'b>) {
+    each_entry(d, |d, key| {
+        let at = d.position();
+        match key {
+            Some(5) => out.redeemers = Some(redeemers(d)),
+            _ => d.skip().expect("a witness"),
+        }
+        if let Some(k) = key {
+            out.witness_entries.push((k, &d.input()[at..d.position()]));
+        }
+    });
 }
 
 /// Reads a redeemers field in its map or list form.
