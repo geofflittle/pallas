@@ -14,35 +14,6 @@ use std::{
 
 static TAG_SET: u64 = 258;
 
-/// Utility for skipping parts of the CBOR payload, use only for debugging
-#[derive(Debug, PartialEq, PartialOrd, Eq, Ord)]
-pub struct SkipCbor<const N: usize> {}
-
-impl<'b, C, const N: usize> minicbor::Decode<'b, C> for SkipCbor<N> {
-    fn decode(
-        d: &mut minicbor::Decoder<'b>,
-        _ctx: &mut C,
-    ) -> Result<Self, minicbor::decode::Error> {
-        {
-            let probe = d.probe();
-            println!("skipped cbor value {N}: {:?}", probe.datatype()?);
-        }
-
-        d.skip()?;
-        Ok(SkipCbor {})
-    }
-}
-
-impl<C, const N: usize> minicbor::Encode<C> for SkipCbor<N> {
-    fn encode<W: minicbor::encode::Write>(
-        &self,
-        _e: &mut minicbor::Encoder<W>,
-        _ctx: &mut C,
-    ) -> Result<(), minicbor::encode::Error<W::Error>> {
-        todo!()
-    }
-}
-
 /// Custom collection to ensure ordered pairs of values
 ///
 /// Since the ordering of the entries requires a particular order to maintain
