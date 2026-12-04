@@ -51,11 +51,11 @@ jobs:
         env:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CHECKS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           line=$(bash .github/checks/branch-base.sh .github/checks/branches "$HEAD_REF" "$HEAD_SHA")
           echo "$line" >> "$GITHUB_OUTPUT"
-          echo "head $HEAD_SHA, ${line/=/ }, checks base $CHECKS_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          checks_base=$(git rev-parse HEAD^1)
+          echo "head $HEAD_SHA, ${line/=/ }, checks base $checks_base" | tee -a "$GITHUB_STEP_SUMMARY"
 
   script-tests:
     name: Check script tests
