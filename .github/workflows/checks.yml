@@ -1,0 +1,171 @@
+name: Checks
+
+on:
+  pull_request:
+    branches: ["checks/**"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+
+jobs:
+  guard:
+    name: Merge tree guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/checks/merge-tree-guard.sh "$GITHUB_SHA" "$HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  base:
+    name: Branch base
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      base: ${{ steps.record.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: record
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECKS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          line=$(bash .github/checks/branch-base.sh .github/checks/branches "$HEAD_REF" "$HEAD_SHA")
+          echo "$line" >> "$GITHUB_OUTPUT"
+          echo "head $HEAD_SHA, ${line/=/ }, checks base $CHECKS_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  script-tests:
+    name: Check script tests
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/checks
+      - run: bash .github/checks/test.sh
+
+  clippy-unstable:
+    name: Clippy (unstable)
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --features unstable -- -D warnings
+
+  docs-unstable:
+    name: Docs (unstable)
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --workspace --no-deps --features unstable
+
+  semver-checks:
+    name: API against the base (semver-checks)
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          baseline-rev: ${{ needs.base.outputs.base }}
+          # The version alone won't do: the base can sit on a prerelease.
+          release-type: minor
+          exclude: pallas-network2
+
+  public-api:
+    name: API against the base (public-api, ${{ matrix.crate }})
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - pallas
+          - pallas-addresses
+          - pallas-codec
+          - pallas-configs
+          - pallas-crypto
+          - pallas-hardano
+          - pallas-math
+          - pallas-network
+          - pallas-primitives
+          - pallas-traverse
+          - pallas-txbuilder
+          - pallas-utxorpc
+          - pallas-validate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+      - uses: ./.github/actions/public-api-diff
+        with:
+          crate: ${{ matrix.crate }}
+          base: ${{ needs.base.outputs.base }}
+
+  ci-passed:
+    if: always()
+    needs:
+      - guard
+      - base
+      - script-tests
+      - clippy-unstable
+      - docs-unstable
+      - semver-checks
+      - public-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: re-actors/alls-green@v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/checks
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          DEADLINE_SECONDS: "3000"
+        run: bash .github/checks/wait-for-upstream-ci.sh
