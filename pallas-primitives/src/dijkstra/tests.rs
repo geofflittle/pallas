@@ -1,12 +1,14 @@
 use super::{
     AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockTransaction,
     Certificate, CostModels, DRep, EndorserBlock, GovAction, Guards, Header, HeaderBody,
-    LeiosHeaderBody, MempoolTransaction, NativeScript, NonEmptySet, ProposalProcedure, Set, SetArm,
-    StakeCredential, TransactionBody, TransactionOutput, Value, WitnessSet,
+    LeiosHeaderBody, MempoolTransaction, NativeScript, NonEmptySet, OperationalCert,
+    PraosHeaderBody, ProposalProcedure, Set, SetArm, StakeCredential, TransactionBody,
+    TransactionOutput, Value, VrfCert, WitnessSet,
 };
 use pallas_codec::minicbor;
 use pallas_codec::utils::{KeepRaw, Nullable};
 use pallas_crypto::hash::Hasher;
+use std::collections::{BTreeMap, BTreeSet};
 
 type BlockWrapper<'b> = (u16, Block<'b>);
 
@@ -306,114 +308,96 @@ fn transactions_with_indefinite_length_byte_strings_decode_and_keep_their_ids() 
     }
 }
 
-/// Dijkstranet blocks with their header hash and transaction ids, provenance in `test_data/dijkstra-fixtures.md`.
-const DIJKSTRANET_BLOCKS: &[(&str, &str, &str, &[&str])] = &[
+/// Dijkstranet blocks with their transaction ids, provenance in `test_data/dijkstra-fixtures.md`.
+const DIJKSTRANET_BLOCKS: &[(&str, &str, &[&str])] = &[
     (
         "dijkstranet-66086",
         include_str!("../../../test_data/dijkstranet-66086.block"),
-        "3ca025672aea5bbb68cc38eedb4c55a640c0e723b3c9eaf927bcd911b50fefd7",
         &["d43fe27b4a7343dc74708d8249721feac1fca1715403abd37b6b47f4a4f70514"],
     ),
     (
         "dijkstranet-66639",
         include_str!("../../../test_data/dijkstranet-66639.block"),
-        "c3e155c67cd0bb2830e24818d5f4caa1e0385706d7f2eeccea6dccede162a6b6",
         &["1a0f3695f4a2eb8ccc81cef4907fb2fb417656353afce622a9c4366eff8e109c"],
     ),
     (
         "dijkstranet-67128",
         include_str!("../../../test_data/dijkstranet-67128.block"),
-        "998efaf41f50d590f398192e6743e087acd644c5f26dca294a09bc6ae7836766",
         &["44c8e0fb792791b5fc62c23ec1e0628d7ebe4bc9a405010297cb9110498683f1"],
     ),
     (
         "dijkstranet-68330",
         include_str!("../../../test_data/dijkstranet-68330.block"),
-        "b4ec9af31fcd284f3af54c18020ba8227bd81c0cbf36badc248d539a57b76d32",
         &["395c71f98f21dffd5483e952e35bef29262f51c95e85eb03508fbc8e86cba346"],
     ),
     (
         "dijkstranet-83548",
         include_str!("../../../test_data/dijkstranet-83548.block"),
-        "330f81d235c2a5ea7d2a681f8b0b015bac8e1b1779906725f2939769cd365dd2",
         &["31afb7ab7cda6aa98bebf8b253c8fa490d6ddf61b77517c2b2d40527ee4d75c0"],
     ),
     (
         "dijkstranet-100887",
         include_str!("../../../test_data/dijkstranet-100887.block"),
-        "0a4cee04726609c227aa3eecca86262b002229d332d7ae1238ac0cad3b8ddd63",
         &["0af0fec1ce41f40f4547492ff2e2abbfcca0a80b2a4cd77a60184005af8aa5d4"],
     ),
     (
         "dijkstranet-100930",
         include_str!("../../../test_data/dijkstranet-100930.block"),
-        "71048c26f77c44dd7edc5344364ee75fbab6cce3c4481646e9f5ae36d085d532",
         &["0266f3298ea1db321eb5972d1579ebff9fc7be489300bd8cf7e399d659d5133e"],
     ),
     (
         "dijkstranet-100933",
         include_str!("../../../test_data/dijkstranet-100933.block"),
-        "fb19d3b8563c307b4d9e9721f481434b7e0590a240cc0d2696953a968adc33ba",
         &["306735fd4f18141d55d609499980c2c3dc14cb3479c7c1468bab6d7961dd7bef"],
     ),
     (
         "dijkstranet-101244",
         include_str!("../../../test_data/dijkstranet-101244.block"),
-        "6cdc9f838a7b666a49ee2d7a775afe93a081ae0578577714f7fc6fee28bbf474",
         &["f86e2ad6b52d61a4e88cf0547a1d1af59a19c278f56af50593090becb86fb1ed"],
     ),
     (
         "dijkstranet-101801",
         include_str!("../../../test_data/dijkstranet-101801.block"),
-        "18d6c6cacb5d6d482926b13045e6b9ebf7a1fc7399a69c9583e733c7e3105146",
         &["1777608f1e9ce0d46c5edef8ab86d44aa1cefdaf1657f6a699808c69e216569d"],
     ),
     (
         "dijkstranet-101807",
         include_str!("../../../test_data/dijkstranet-101807.block"),
-        "e34b2cffd4d15d8582fc2924fcc8369918da19d4c730b169ae79a0c45e91831a",
         &["53d78059eb3ef662f533d373b16b7f54d9c5cb67d31efed3636564cf05c3faa7"],
     ),
     (
         "dijkstranet-101810",
         include_str!("../../../test_data/dijkstranet-101810.block"),
-        "be5e06fe75dae3392e6a9c1d25cda513b1b91ea4241e4486f6171f7df7ad7074",
         &["ddb3a4f0227b1e8fbdc17f269ef4b347aa367381660bdf17318fc99ecc4e188e"],
     ),
     (
         "dijkstranet-101816",
         include_str!("../../../test_data/dijkstranet-101816.block"),
-        "d7c8f5fab5bd38c16f36e704901795c93bf4bf34e6fedf1a7b5870e2c98cf68f",
         &["d47a1a3065882d0a61d19e71d937eb9a45ece43ae59f14ec594d4fc23782695b"],
     ),
     (
         "dijkstranet-101821",
         include_str!("../../../test_data/dijkstranet-101821.block"),
-        "4c77c2ffa373c77e4e9330e86b1e0d3d76de2137b8ed35d5952740c01d0a84e1",
         &["c651a23cb67c2434d1768c6e0e457b4e88f121637c17d082c01827adaf3ee0d8"],
     ),
     (
         "dijkstranet-104912",
         include_str!("../../../test_data/dijkstranet-104912.block"),
-        "0a6c6ddcc753782a7a1ee49e21fb744a86f6b552a662043ad06241dd76681634",
         &["3ea15dba4b39188058f449e4b02c8d034fc04754a7c45690a0e5c603cda63998"],
     ),
     (
         "dijkstranet-105251",
         include_str!("../../../test_data/dijkstranet-105251.block"),
-        "fcaedf7e2c6950a54a8d4a3857ec018414c37f8870c9d5ebc8c2522c7e0a369f",
         &["509983f270ef14f28779045a5a62e64507ba97e1eda371a82a475dce85919b5b"],
     ),
     (
         "dijkstranet-108317",
         include_str!("../../../test_data/dijkstranet-108317.block"),
-        "a446ce788b8af3428cf4d2f23f3461a21c65bcb8780cc467fae56a385fd5eeb5",
         &["34f7777ec0618f637bf31c34d1a74288f83452b57fd86edeef8469aea11a9bda"],
     ),
     (
         "dijkstranet-126727",
         include_str!("../../../test_data/dijkstranet-126727.block"),
-        "6f89073e92c8703ebc7267660172ffe5c9399f53bd0b81ac6174f1a7cbce9a6d",
         &[
             "5aded5626162eeba270690e57a4741c1be9a37e62d9c7af938f5c5a2d6b7f4ad",
             "c8ef3e0d778120a05b2ec806bd10a6127bb12e00db9cdd84b48e563a0cf4e6d9",
@@ -422,40 +406,141 @@ const DIJKSTRANET_BLOCKS: &[(&str, &str, &str, &[&str])] = &[
     (
         "dijkstranet-153913",
         include_str!("../../../test_data/dijkstranet-153913.block"),
-        "3765872ae453542afb13ae96c731c6838edfbe8ae75fe313c762abaefc8ce211",
         &["94ac9a72722a64b9f96e14051c3ec528548aa166cc8277ffd33d1c9aa03ae7c8"],
     ),
 ];
 
+/// The columns of `test_data/dijkstranet-header-readings.txt`, in order.
+const HEADER_READING_COLUMNS: &str = "name block_no slot prev issuer_vk vrf_vk vrf_output vrf_proof body_size body_hash ocert_hot_vk ocert_n ocert_kes_period ocert_sigma version sig hash";
+
+/// The node's reading of each Dijkstranet header, as the CBOR of each field, by block name.
+fn dijkstranet_header_readings() -> BTreeMap<&'static str, [&'static str; 16]> {
+    let mut lines = include_str!("../../../test_data/dijkstranet-header-readings.txt").lines();
+    assert_eq!(
+        lines.next(),
+        Some(HEADER_READING_COLUMNS),
+        "header readings columns"
+    );
+    lines
+        .map(|line| {
+            let mut columns = line.split(' ');
+            let name = columns.next().unwrap_or_default();
+            let fields = columns.collect::<Vec<_>>().try_into();
+            let fields = fields.unwrap_or_else(|fields: Vec<_>| {
+                panic!(
+                    "{name}: a header reading has 16 fields, not {}",
+                    fields.len()
+                )
+            });
+            (name, fields)
+        })
+        .collect()
+}
+
+/// The CBOR of a value, as lowercase hex.
+fn cbor_hex<T: minicbor::Encode<()>>(value: &T) -> String {
+    hex::encode(minicbor::to_vec(value).unwrap())
+}
+
 #[test]
 fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
-    for (name, block_hex, header_hash, tx_ids) in DIJKSTRANET_BLOCKS {
+    let readings = dijkstranet_header_readings();
+    assert_eq!(
+        readings.keys().copied().collect::<BTreeSet<_>>(),
+        DIJKSTRANET_BLOCKS.iter().map(|(name, ..)| *name).collect(),
+        "a header reading for each Dijkstranet block"
+    );
+
+    for (name, block_hex, tx_ids) in DIJKSTRANET_BLOCKS {
         let bytes = hex::decode(block_hex).unwrap();
 
         let (era, block): BlockWrapper = minicbor::decode(&bytes)
             .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra block: {e}"));
         assert_eq!(era, 8, "{name}: block wrapper tag");
 
-        assert_eq!(
-            hex::encode(Hasher::<256>::hash(block.header.raw_cbor())),
-            *header_hash,
-            "{name}: header hash"
-        );
-
-        let HeaderBody::Praos(body) = &block.header.header_body else {
+        let Header {
+            header_body,
+            body_signature,
+        } = &*block.header;
+        let HeaderBody::Praos(PraosHeaderBody {
+            block_number,
+            slot: slot_number,
+            prev_hash,
+            issuer_vkey,
+            vrf_vkey,
+            vrf_result: VrfCert(output, proof),
+            block_body_size,
+            block_body_hash,
+            operational_cert:
+                OperationalCert {
+                    operational_cert_hot_vkey,
+                    operational_cert_sequence_number,
+                    operational_cert_kes_period,
+                    operational_cert_sigma,
+                },
+            protocol_version,
+        }) = header_body
+        else {
             panic!("{name}: a Dijkstranet header body has the ten field Praos form");
         };
-        assert_eq!(
-            Some(body.block_number.to_string().as_str()),
-            name.strip_prefix("dijkstranet-"),
-            "{name}: block number"
-        );
-        let minor = if *name == "dijkstranet-101801" { 69 } else { 0 };
-        assert_eq!(
-            body.protocol_version,
-            (12, minor),
-            "{name}: protocol version"
-        );
+        let [
+            block_no,
+            slot,
+            prev,
+            issuer_vk,
+            vrf_vk,
+            vrf_output,
+            vrf_proof,
+            body_size,
+            body_hash,
+            ocert_hot_vk,
+            ocert_n,
+            ocert_kes_period,
+            ocert_sigma,
+            version,
+            sig,
+            hash,
+        ] = readings[name];
+        for (field, pallas, node) in [
+            ("block_number", cbor_hex(block_number), block_no),
+            ("slot", cbor_hex(slot_number), slot),
+            ("prev_hash", cbor_hex(prev_hash), prev),
+            ("issuer_vkey", cbor_hex(issuer_vkey), issuer_vk),
+            ("vrf_vkey", cbor_hex(vrf_vkey), vrf_vk),
+            ("vrf_result output", cbor_hex(output), vrf_output),
+            ("vrf_result proof", cbor_hex(proof), vrf_proof),
+            ("block_body_size", cbor_hex(block_body_size), body_size),
+            ("block_body_hash", cbor_hex(block_body_hash), body_hash),
+            (
+                "operational_cert_hot_vkey",
+                cbor_hex(operational_cert_hot_vkey),
+                ocert_hot_vk,
+            ),
+            (
+                "operational_cert_sequence_number",
+                cbor_hex(operational_cert_sequence_number),
+                ocert_n,
+            ),
+            (
+                "operational_cert_kes_period",
+                cbor_hex(operational_cert_kes_period),
+                ocert_kes_period,
+            ),
+            (
+                "operational_cert_sigma",
+                cbor_hex(operational_cert_sigma),
+                ocert_sigma,
+            ),
+            ("protocol_version", cbor_hex(protocol_version), version),
+            ("body_signature", cbor_hex(body_signature), sig),
+            (
+                "header hash",
+                cbor_hex(&Hasher::<256>::hash(block.header.raw_cbor())),
+                hash,
+            ),
+        ] {
+            assert_eq!(pallas, node, "{name}: {field}");
+        }
 
         let ids: Vec<String> = block
             .block_body

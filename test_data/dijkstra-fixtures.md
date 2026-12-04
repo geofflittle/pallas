@@ -216,3 +216,22 @@ Praos form.
 Each hash is blake2b-256 of the header CBOR, and each transaction id the test
 expects is blake2b-256 of the transaction body bytes, both read with a Python
 CBOR reader rather than pallas.
+
+### Header readings
+
+`dijkstranet-header-readings.txt` holds the node's reading of each header
+above, one line per block, its first line naming the columns. Each column
+after the name is the CBOR, as lowercase hex, of one field the Praos header
+reader of the Haskell ledger gives, with the VRF certificate and the
+operational certificate taken apart into their fields. The last two columns
+are the body signature and the header hash.
+
+| | |
+| --- | --- |
+| reader | `Cardano.Protocol.Praos.BlockHeader` at the highest protocol version of the Dijkstra era |
+| ledger commit | `9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c` |
+| producer | the reference writer image tagged `9f6e81dedfed-9df9f98cce86-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:6ce2dba0e3076305bfb3e88c7123fda5b1196f73458651a91ad9578f1358ca18` |
+
+The writer does not build at the chain's ledger commit `95b36905`, so the
+readings come from the later commit above.
