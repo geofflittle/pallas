@@ -508,6 +508,20 @@ mod tests {
 
     #[cfg(feature = "unstable")]
     #[test]
+    fn a_block_under_a_praos_header_has_no_leios_fields() {
+        let cbor = dijkstra_block(include_str!("../../test_data/dijkstranet-126727.block"));
+        let block = MultiEraBlock::decode(&cbor).expect("invalid cbor");
+
+        assert_eq!(block.era(), Era::Dijkstra);
+        assert_eq!(block.number(), 126727);
+        assert_eq!(block.slot(), 2562121);
+        assert_eq!(block.header().block_body_contains_leios_cert(), None);
+        assert!(block.header().eb_announcement().is_none());
+        assert!(block.leios_certificate().is_none());
+    }
+
+    #[cfg(feature = "unstable")]
+    #[test]
     fn auxiliary_data_is_reported_only_where_a_block_carries_it() {
         let with = dijkstra_block(include_str!("../../test_data/dijkstra4.block"));
         let with = MultiEraBlock::decode(&with).expect("invalid cbor");
