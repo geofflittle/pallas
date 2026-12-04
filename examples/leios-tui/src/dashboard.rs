@@ -246,6 +246,9 @@ impl Dashboard {
                     "intersection found"
                 );
             }
+            InitiatorEvent::IntersectNotFound(_, tip) => {
+                tracing::warn!(tip = tip.1, "intersection not found");
+            }
             InitiatorEvent::BlockHeaderReceived(pid, header, tip) => {
                 self.set_tip(tip);
                 self.chain.era = Some(header.variant);
@@ -325,6 +328,10 @@ impl Dashboard {
 
             // Block bodies / tx-submission requests are not part of this view.
             InitiatorEvent::BlockBodyReceived(..) | InitiatorEvent::TxRequested(..) => {}
+
+            // `InitiatorEvent` is non exhaustive under the pallas-network2 unstable feature.
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
 
         actions

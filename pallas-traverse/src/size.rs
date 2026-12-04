@@ -82,7 +82,7 @@ impl MultiEraBlock<'_> {
             MultiEraBlock::Byron(_) => None,
             MultiEraBlock::Conway(x) => Some(x.header.header_body.block_body_size as usize),
             #[cfg(feature = "unstable")]
-            MultiEraBlock::Dijkstra(x) => Some(x.header.header_body.block_body_size as usize),
+            MultiEraBlock::Dijkstra(x) => Some(x.header.header_body.block_body_size() as usize),
         }
     }
 }
@@ -127,5 +127,15 @@ mod tests {
         let tx = MultiEraTx::decode(&cbor).expect("invalid cbor");
 
         assert_eq!(tx.size(), 3396);
+    }
+
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn dijkstra_block_body_size_matches() {
+        let cbor = hex::decode(include_str!("../../test_data/dijkstranet-126727.block"))
+            .expect("invalid hex");
+        let block = crate::MultiEraBlock::decode(&cbor).expect("invalid cbor");
+
+        assert_eq!(block.body_size(), Some(1362));
     }
 }
