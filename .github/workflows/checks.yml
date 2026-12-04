@@ -12,6 +12,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
@@ -107,7 +111,7 @@ jobs:
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
           baseline-rev: ${{ needs.base.outputs.base }}
-          # The version alone won't do: the base can sit on a prerelease.
+          # The base can be a prerelease version, so the release type is set.
           release-type: minor
           exclude: pallas-network2
 
