@@ -502,7 +502,36 @@ fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
             sig,
             hash,
         ] = readings[name];
+        let node_output: Bytes = minicbor::decode(&hex::decode(vrf_output).unwrap()).unwrap();
+        // The Praos leader and nonce values are Blake2b-256 of "L" or "N" followed by the VRF output.
+        let [leader_value, nonce_value] = (*b"LN").map(|usage| {
+            cbor_hex(&Hasher::<256>::hash(
+                &[&[usage][..], &node_output[..]].concat(),
+            ))
+        });
         for (field, pallas, node) in [
+            ("prev_hash()", cbor_hex(&header_body.prev_hash()), prev),
+            (
+                "issuer_vkey()",
+                cbor_hex(header_body.issuer_vkey()),
+                issuer_vk,
+            ),
+            ("vrf_vkey()", cbor_hex(header_body.vrf_vkey()), vrf_vk),
+            (
+                "block_body_hash()",
+                cbor_hex(&header_body.block_body_hash()),
+                body_hash,
+            ),
+            (
+                "leader_vrf_output()",
+                cbor_hex(&Bytes::from(header_body.leader_vrf_output())),
+                leader_value.as_str(),
+            ),
+            (
+                "nonce_vrf_output()",
+                cbor_hex(&Bytes::from(header_body.nonce_vrf_output())),
+                nonce_value.as_str(),
+            ),
             ("block_number", cbor_hex(block_number), block_no),
             ("slot", cbor_hex(slot_number), slot),
             ("prev_hash", cbor_hex(prev_hash), prev),

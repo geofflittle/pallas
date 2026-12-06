@@ -299,6 +299,21 @@ mod tests {
             header.hash().to_string(),
             "3765872ae453542afb13ae96c731c6838edfbe8ae75fe313c762abaefc8ce211"
         );
+        assert_eq!(
+            header
+                .previous_hash()
+                .map(|hash| hash.to_string())
+                .as_deref(),
+            Some("c19e4ba03a0aad2e1e3c239df343269ba74c631c8b34d5192397fdab3e7e7832")
+        );
+        assert_eq!(
+            header.issuer_vkey().map(hex::encode).as_deref(),
+            Some("5d45c204e38b24d03c888dff2f7928b36b99732919e2ed751073267d7ee44385")
+        );
+        assert_eq!(
+            header.vrf_vkey().map(hex::encode).as_deref(),
+            Some("a9b2bec8254eecefbb4e1e00ef4fa28ef59e2c28526ea9fa6013373d79f59b1a")
+        );
         assert_eq!(header.block_body_contains_leios_cert(), None);
         assert!(header.eb_announcement().is_none());
     }
