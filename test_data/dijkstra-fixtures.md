@@ -276,3 +276,45 @@ CBOR of the endorser block announcement, or CBOR null when the header
 announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`, at the
 ledger commit and from the image of the `leader_value` and `nonce_value`
 columns above.
+
+## Musashi headers at w49
+
+The four headers above are from the Musashi chain before its w49 respin and
+are no longer in this directory. The four below replace them. They are from
+the w49 chain, whose node hashes a Leios form header over the bytes of its
+body followed by the bytes of its signature. Each file is lowercase hex of
+the header CBOR, no trailing newline, cut from the block at the chunk,
+offset and length below in the relay's ImmutableDB snapshot. The four
+headers hold each pairing of the Leios certificate flag and the endorser
+block announcement.
+
+| | |
+| --- | --- |
+| network | Musashi, w49 respin |
+| source | `https://leios2-rel-b-1.play.dev.cardano.org/leios.tar.zst`, last modified 2026-12-07 15:00:58 GMT |
+| snapshot sha256 | `14217841a1174b45e88843e87495e238545332a41d0f8cf63ea4d592e4ebac76` |
+
+| file | slot | block | chunk | offset | block bytes | header bytes | hash | why |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| musashi-9727.header | 194421 | 9727 | 00180 | 0 | 862 | 855 | `70632ec964aec93cbb5dc3bf117d55653271b026fab4aaa9546b938cf1d679de` | neither a certificate nor an announcement |
+| musashi-11726.header | 241406 | 11726 | 00223 | 272754 | 899 | 892 | `f44a6322824ace73cf32a5d41a9bee626fe411a72281fb45c24f6c02500ebcb8` | an announcement without a certificate |
+| musashi-12504.header | 259272 | 12504 | 00240 | 178744 | 964 | 893 | `7cf9ed50010f3de587102db638074267c7a7f74a2d07a8d590e7fdf46a739669` | a Leios certificate and an announcement |
+| musashi-13449.header | 281136 | 13449 | 00260 | 902648 | 928 | 856 | `896c99d299ca0cc0127140bac646fb58cb23539aee3ecef9bba94674590db0e3` | a Leios certificate without an announcement |
+
+Each hash is the node's reading below, and the previous hash of the next
+block in the snapshot equals it.
+
+### Header readings at w49
+
+`musashi-header-readings.txt` now holds the node's reading of each header
+above, in the columns described under the earlier header readings. The
+reader is `Cardano.Protocol.Leios.BlockHeader`.
+
+| | |
+| --- | --- |
+| ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
+| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+
+The Praos form readings the same image gives for the Dijkstranet blocks
+equal byte for byte the ones in `dijkstranet-header-readings.txt`.
