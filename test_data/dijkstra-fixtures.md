@@ -246,26 +246,29 @@ the image above wrote.
 
 ## Musashi headers
 
-Headers from Musashi, as lowercase hex of the header CBOR, no trailing
-newline. Each header body has the twelve field Leios form, and the four
-headers hold each pairing of the Leios certificate flag and the endorser
-block announcement. Each is cut from the block the Dolos utxorpc
-`DumpHistory` call served on 2026-12-07.
+Headers from the Musashi chain of the w49 respin, whose node hashes a Leios
+form header over the bytes of its body followed by the bytes of its
+signature. Each file is lowercase hex of the header CBOR, no trailing
+newline, cut from the block at the chunk, offset and length below in the
+relay's ImmutableDB snapshot. Each header body has the twelve field Leios
+form, and the four headers hold each pairing of the Leios certificate flag
+and the endorser block announcement.
 
 | | |
 | --- | --- |
-| network | Musashi |
-| source | `u5c.musashi.sundae.fi:443`, `DumpHistory` from slot 3000000 |
+| network | Musashi, w49 respin |
+| source | `https://leios2-rel-b-1.play.dev.cardano.org/leios.tar.zst`, last modified 2026-12-07 15:00:58 GMT |
+| snapshot sha256 | `14217841a1174b45e88843e87495e238545332a41d0f8cf63ea4d592e4ebac76` |
 
-| file | slot | block | hash | bytes | why |
-| --- | --- | --- | --- | --- | --- |
-| musashi-132627.header | 3000001 | 132627 | `b8f42e75f1b89b8c3e1cf3b14fd2eb16c8f13e8ec86c827fdd79d76bde8b0dfd` | 896 | a Leios certificate and an announcement |
-| musashi-132631.header | 3000161 | 132631 | `fc4e980ea194f08fe93f785b08e534c67fc21bf1bad489d27bdbdecb2df0f785` | 900 | an announcement without a certificate |
-| musashi-132637.header | 3000301 | 132637 | `a0206349c89a18d4ff44d74a42b673bba0adfe76a1f0c064e3a585665ef097ed` | 860 | neither a certificate nor an announcement |
-| musashi-132645.header | 3000430 | 132645 | `74673cd47d41d8ab4c164f528c5f85e30f65eb4c3a1aac17dbc0c41126f757f5` | 859 | a Leios certificate without an announcement |
+| file | slot | block | chunk | offset | block bytes | header bytes | hash | why |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| musashi-9727.header | 194421 | 9727 | 00180 | 0 | 862 | 855 | `70632ec964aec93cbb5dc3bf117d55653271b026fab4aaa9546b938cf1d679de` | neither a certificate nor an announcement |
+| musashi-11726.header | 241406 | 11726 | 00223 | 272754 | 899 | 892 | `f44a6322824ace73cf32a5d41a9bee626fe411a72281fb45c24f6c02500ebcb8` | an announcement without a certificate |
+| musashi-12504.header | 259272 | 12504 | 00240 | 178744 | 964 | 893 | `7cf9ed50010f3de587102db638074267c7a7f74a2d07a8d590e7fdf46a739669` | a Leios certificate and an announcement |
+| musashi-13449.header | 281136 | 13449 | 00260 | 902648 | 928 | 856 | `896c99d299ca0cc0127140bac646fb58cb23539aee3ecef9bba94674590db0e3` | a Leios certificate without an announcement |
 
-Each hash is blake2b-256 of the whole header CBOR, read with a Python CBOR
-reader rather than pallas, and equals the hash the node gives.
+Each hash is the node's reading below, and the previous hash of the next
+block in the snapshot equals it.
 
 ### Header readings
 
@@ -273,6 +276,13 @@ reader rather than pallas, and equals the hash the node gives.
 in the columns of the Dijkstranet readings, with `leios_cert` and `eb` after
 `version`. `leios_cert` is the CBOR of the certificate flag, and `eb` is the
 CBOR of the endorser block announcement, or CBOR null when the header
-announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`, at the
-ledger commit and from the image of the `leader_value` and `nonce_value`
-columns above.
+announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`.
+
+| | |
+| --- | --- |
+| ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
+| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+
+The Praos form readings the same image gives for the Dijkstranet blocks
+equal byte for byte the ones in `dijkstranet-header-readings.txt`.
