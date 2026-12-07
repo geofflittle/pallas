@@ -1,10 +1,10 @@
 name: Fork checks schedule
 
-# Dispatches the fork checks at each head in .github/fork-checks/heads whose latest ci-passed does not name the live checks commit and base.
+# Dispatches the fork checks at each live head whose latest ci-passed does not name the live checks commit and base.
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"
   push:
     branches: [fork-checks]
   workflow_dispatch:
@@ -30,9 +30,12 @@ jobs:
     env:
       VERDICT_REPO: ${{ github.repository }}
       CHECKS_BRANCH: ${{ github.ref_name }}
+      PULLS_REPO: txpipe/pallas
+      BASES: txpipe/pallas@dijkstra txpipe/pallas@main SundaeSwap-finance/pallas@leios-musashi
+      LIVE_DAYS: 7
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/fork-checks
-      - run: bash .github/fork-checks/schedule.sh .github/fork-checks/heads
+      - run: bash .github/fork-checks/schedule.sh
