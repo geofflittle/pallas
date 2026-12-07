@@ -216,3 +216,73 @@ Praos form.
 Each hash is blake2b-256 of the header CBOR, and each transaction id the test
 expects is blake2b-256 of the transaction body bytes, both read with a Python
 CBOR reader rather than pallas.
+
+### Header readings
+
+`dijkstranet-header-readings.txt` holds the node's reading of each header
+above, one line per block, its first line naming the columns. Each column
+after the name is the CBOR, as lowercase hex, of one field the Praos header
+reader of the Haskell ledger gives, with the VRF certificate and the
+operational certificate taken apart into their fields. The last two columns
+are the body signature and the header hash.
+
+| | |
+| --- | --- |
+| reader | `Cardano.Protocol.Praos.BlockHeader` at the highest protocol version of the Dijkstra era |
+| ledger commit | `9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c` |
+| producer | the reference writer image tagged `9f6e81dedfed-9df9f98cce86-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:6ce2dba0e3076305bfb3e88c7123fda5b1196f73458651a91ad9578f1358ca18` |
+
+The writer does not build at the chain's ledger commit `95b36905`, so the
+readings come from the later commit above.
+
+The `leader_value` and `nonce_value` columns are the ledger's
+`vrfLeaderValue` and `vrfNonceValue` of the VRF output. They come from the
+reference writer image tagged `cb14cb3d3733-9df9f98cce86-4c90ae79ad05`
+(image digest
+`sha256:f0f02662da5e2466e94b059bb220263a3a91b1ae0948ffac919d63d1509f7c85`),
+at the same ledger commit, whose other columns equal byte for byte the ones
+the image above wrote.
+
+## Musashi headers
+
+Headers from the Musashi chain of the w49 respin, whose node hashes a Leios
+form header over the bytes of its body followed by the bytes of its
+signature. Each file is lowercase hex of the header CBOR, no trailing
+newline, cut from the block at the chunk, offset and length below in the
+relay's ImmutableDB snapshot. Each header body has the twelve field Leios
+form, and the four headers hold each pairing of the Leios certificate flag
+and the endorser block announcement.
+
+| | |
+| --- | --- |
+| network | Musashi, w49 respin |
+| source | `https://leios2-rel-b-1.play.dev.cardano.org/leios.tar.zst`, last modified 2026-12-07 15:00:58 GMT |
+| snapshot sha256 | `14217841a1174b45e88843e87495e238545332a41d0f8cf63ea4d592e4ebac76` |
+
+| file | slot | block | chunk | offset | block bytes | header bytes | hash | why |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| musashi-9727.header | 194421 | 9727 | 00180 | 0 | 862 | 855 | `70632ec964aec93cbb5dc3bf117d55653271b026fab4aaa9546b938cf1d679de` | neither a certificate nor an announcement |
+| musashi-11726.header | 241406 | 11726 | 00223 | 272754 | 899 | 892 | `f44a6322824ace73cf32a5d41a9bee626fe411a72281fb45c24f6c02500ebcb8` | an announcement without a certificate |
+| musashi-12504.header | 259272 | 12504 | 00240 | 178744 | 964 | 893 | `7cf9ed50010f3de587102db638074267c7a7f74a2d07a8d590e7fdf46a739669` | a Leios certificate and an announcement |
+| musashi-13449.header | 281136 | 13449 | 00260 | 902648 | 928 | 856 | `896c99d299ca0cc0127140bac646fb58cb23539aee3ecef9bba94674590db0e3` | a Leios certificate without an announcement |
+
+Each hash is the node's reading below, and the previous hash of the next
+block in the snapshot equals it.
+
+### Header readings
+
+`musashi-header-readings.txt` holds the node's reading of each header above
+in the columns of the Dijkstranet readings, with `leios_cert` and `eb` after
+`version`. `leios_cert` is the CBOR of the certificate flag, and `eb` is the
+CBOR of the endorser block announcement, or CBOR null when the header
+announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`.
+
+| | |
+| --- | --- |
+| ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
+| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+
+The Praos form readings the same image gives for the Dijkstranet blocks
+equal byte for byte the ones in `dijkstranet-header-readings.txt`.
