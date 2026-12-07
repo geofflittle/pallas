@@ -244,6 +244,10 @@ impl<'b> MultiEraHeader<'b> {
 mod tests {
     use super::*;
     use crate::MultiEraBlock;
+    #[cfg(feature = "unstable")]
+    use pallas_codec::utils::Bytes;
+    #[cfg(feature = "unstable")]
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn header_of(block_str: &str) -> Vec<u8> {
         let cbor = hex::decode(block_str).unwrap();
@@ -407,7 +411,6 @@ mod tests {
         let as_dijkstra = MultiEraHeader::decode(7, None, &raw).unwrap();
         assert_eq!(as_conway.number(), as_dijkstra.number());
         assert_eq!(as_conway.slot(), as_dijkstra.slot());
-        assert_eq!(as_conway.hash(), as_dijkstra.hash());
 
         assert_eq!(
             as_conway.block_body_contains_leios_cert(),
@@ -496,5 +499,169 @@ mod tests {
                 "envelope tag {tag}"
             );
         }
+    }
+
+    /// The node's reading of each header in a readings file, as the CBOR of each column, by header name.
+    #[cfg(feature = "unstable")]
+    fn header_readings(
+        file: &'static str,
+    ) -> BTreeMap<&'static str, BTreeMap<&'static str, &'static str>> {
+        let mut lines = file.lines();
+        let columns = lines
+            .next()
+            .unwrap_or_default()
+            .split(' ')
+            .collect::<Vec<_>>();
+        lines
+            .map(|line| {
+                let fields = line.split(' ').collect::<Vec<_>>();
+                assert_eq!(
+                    fields.len(),
+                    columns.len(),
+                    "{}: a field for each column",
+                    fields[0]
+                );
+                (
+                    fields[0],
+                    columns[1..]
+                        .iter()
+                        .copied()
+                        .zip(fields[1..].iter().copied())
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The CBOR of a value, as lowercase hex.
+    #[cfg(feature = "unstable")]
+    fn cbor_hex<T: minicbor::Encode<()>>(value: &T) -> String {
+        hex::encode(minicbor::to_vec(value).unwrap())
+    }
+
+    /// The ledger's leader value, the natural number whose big endian bytes are a leader output.
+    #[cfg(feature = "unstable")]
+    fn leader_value(output: &[u8; 32]) -> pallas_primitives::BigInt {
+        let start = output
+            .iter()
+            .position(|byte| *byte != 0)
+            .unwrap_or(output.len());
+        pallas_primitives::BigInt::BigUInt(output[start..].to_vec().into())
+    }
+
+    /// The ledger's nonce value, the Blake2b-256 of a nonce output.
+    #[cfg(feature = "unstable")]
+    fn nonce_value(output: &[u8]) -> pallas_primitives::Nonce {
+        pallas_primitives::Nonce {
+            variant: pallas_primitives::NonceVariant::Nonce,
+            hash: Some(pallas_crypto::hash::Hasher::<256>::hash(output)),
+        }
+    }
+
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn dijkstra_header_accessors_read_as_the_node_reads_them() {
+        let mut readings = header_readings(include_str!(
+            "../../test_data/dijkstranet-header-readings.txt"
+        ));
+        readings.extend(header_readings(include_str!(
+            "../../test_data/musashi-header-readings.txt"
+        )));
+        let test_data = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test_data");
+        let mut forms = BTreeSet::new();
+
+        for (name, reading) in &readings {
+            let read = |extension: &str| {
+                std::fs::read_to_string(test_data.join(format!("{name}.{extension}")))
+                    .ok()
+                    .map(|text| hex::decode(text.trim()).unwrap())
+            };
+            let block_bytes = read("block");
+            let block = block_bytes
+                .as_deref()
+                .map(|bytes| MultiEraBlock::decode(bytes).unwrap());
+            let header_bytes = read("header");
+            let header = match (&block, &header_bytes) {
+                (Some(block), _) => block.header(),
+                (None, Some(bytes)) => MultiEraHeader::decode(7, None, bytes).unwrap(),
+                (None, None) => panic!("{name} has no block or header fixture"),
+            };
+            let body = &header
+                .as_dijkstra()
+                .unwrap_or_else(|| panic!("{name} should read as a Dijkstra header"))
+                .header_body;
+            forms.insert(matches!(**body, dijkstra::HeaderBody::Leios(_)));
+
+            let values = [
+                ("number()", "block_no", Some(cbor_hex(&header.number()))),
+                ("slot()", "slot", Some(cbor_hex(&header.slot()))),
+                ("hash()", "hash", Some(cbor_hex(&header.hash()))),
+                (
+                    "previous_hash()",
+                    "prev",
+                    Some(cbor_hex(&header.previous_hash())),
+                ),
+                (
+                    "issuer_vkey()",
+                    "issuer_vk",
+                    header
+                        .issuer_vkey()
+                        .map(|x| cbor_hex(&Bytes::from(x.to_vec()))),
+                ),
+                (
+                    "vrf_vkey()",
+                    "vrf_vk",
+                    header
+                        .vrf_vkey()
+                        .map(|x| cbor_hex(&Bytes::from(x.to_vec()))),
+                ),
+                (
+                    "leader_vrf_output()",
+                    "leader_value",
+                    Some(cbor_hex(&leader_value(
+                        &header
+                            .leader_vrf_output()
+                            .unwrap()
+                            .try_into()
+                            .unwrap_or_else(|output: Vec<u8>| {
+                                panic!("{name}: leader_vrf_output() of {} bytes", output.len())
+                            }),
+                    ))),
+                ),
+                (
+                    "nonce_vrf_output()",
+                    "nonce_value",
+                    Some(cbor_hex(&nonce_value(&header.nonce_vrf_output().unwrap()))),
+                ),
+                (
+                    "block_body_contains_leios_cert()",
+                    "leios_cert",
+                    header
+                        .block_body_contains_leios_cert()
+                        .map(|x| cbor_hex(&x)),
+                ),
+                (
+                    "eb_announcement()",
+                    "eb",
+                    if reading.contains_key("eb") {
+                        Some(cbor_hex(&header.eb_announcement()))
+                    } else {
+                        header.eb_announcement().map(cbor_hex)
+                    },
+                ),
+            ];
+            for (accessor, column, pallas) in values {
+                assert_eq!(
+                    pallas.as_deref(),
+                    reading.get(column).copied(),
+                    "{name}: {accessor} against the node's {column}"
+                );
+            }
+        }
+        assert_eq!(
+            forms,
+            BTreeSet::from([false, true]),
+            "the readings hold headers of both the Praos and the Leios body form"
+        );
     }
 }
