@@ -1,14 +1,15 @@
 use super::{
     AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockTransaction,
-    Certificate, CostModels, DRep, EndorserBlock, GovAction, Guards, Header, HeaderBody,
-    LeiosHeaderBody, MempoolTransaction, NativeScript, NonEmptySet, OperationalCert,
+    Certificate, CostModels, DRep, EbAnnouncement, EndorserBlock, GovAction, Guards, Header,
+    HeaderBody, LeiosHeaderBody, MempoolTransaction, NativeScript, NonEmptySet, OperationalCert,
     PraosHeaderBody, ProposalProcedure, Set, SetArm, StakeCredential, TransactionBody,
     TransactionOutput, Value, VrfCert, WitnessSet,
 };
 use crate::{BigInt, Nonce, NonceVariant};
 use pallas_codec::minicbor;
-use pallas_codec::utils::{KeepRaw, Nullable};
-use pallas_crypto::hash::Hasher;
+use pallas_codec::utils::{Bytes, KeepRaw, Nullable};
+use pallas_crypto::hash::{Hash, Hasher};
+use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 type BlockWrapper<'b> = (u16, Block<'b>);
@@ -1386,6 +1387,131 @@ fn a_ten_field_header_body_reads_as_the_praos_form() {
     };
     assert_eq!(body, &block.header.header_body);
     assert_eq!(minicbor::to_vec(&header).unwrap(), raw);
+}
+
+/// Byte strings of the one length `defs.cddl` gives a header field.
+fn bytes_of(len: usize) -> impl Strategy<Value = Bytes> {
+    prop::collection::vec(any::<u8>(), len).prop_map(Bytes::from)
+}
+
+/// Values of `hash32` (`defs.cddl`).
+fn hashes() -> impl Strategy<Value = Hash<32>> {
+    any::<[u8; 32]>().prop_map(Hash::from)
+}
+
+/// Values of `uint .size 8`, the CBOR head boundaries and the maximum beside a uniform draw.
+fn u64s() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        Just(0),
+        Just(1),
+        Just(23),
+        Just(24),
+        Just(u64::from(u32::MAX)),
+        Just(1 << 32),
+        Just(u64::MAX),
+        any::<u64>(),
+    ]
+}
+
+/// Values of `uint .size 4`, the CBOR head boundaries and the maximum beside a uniform draw.
+fn u32s() -> impl Strategy<Value = u32> {
+    prop_oneof![
+        Just(0),
+        Just(1),
+        Just(23),
+        Just(24),
+        Just(u32::MAX),
+        any::<u32>()
+    ]
+}
+
+/// Praos header bodies, each field within the size or range `defs.cddl` gives it.
+fn praos_header_bodies() -> impl Strategy<Value = PraosHeaderBody> {
+    let vrf_results =
+        (bytes_of(64), bytes_of(80)).prop_map(|(output, proof)| VrfCert(output, proof));
+    let operational_certs = (bytes_of(32), u64s(), u64s(), bytes_of(64)).prop_map(
+        |(hot_vkey, sequence_number, kes_period, sigma)| OperationalCert {
+            operational_cert_hot_vkey: hot_vkey,
+            operational_cert_sequence_number: sequence_number,
+            operational_cert_kes_period: kes_period,
+            operational_cert_sigma: sigma,
+        },
+    );
+    let majors = prop_oneof![Just(0), Just(1), Just(13), 0..=13_u64];
+    let protocol_versions = (majors, u32s().prop_map(u64::from));
+    (
+        (u64s(), u64s(), prop::option::of(hashes())),
+        (bytes_of(32), bytes_of(32), vrf_results),
+        (u32s().prop_map(u64::from), hashes()),
+        (operational_certs, protocol_versions),
+    )
+        .prop_map(
+            |(
+                (block_number, slot, prev_hash),
+                (issuer_vkey, vrf_vkey, vrf_result),
+                (block_body_size, block_body_hash),
+                (operational_cert, protocol_version),
+            )| PraosHeaderBody {
+                block_number,
+                slot,
+                prev_hash,
+                issuer_vkey,
+                vrf_vkey,
+                vrf_result,
+                block_body_size,
+                block_body_hash,
+                operational_cert,
+                protocol_version,
+            },
+        )
+}
+
+/// Leios header bodies, each field within the size or range `defs.cddl` gives it.
+fn leios_header_bodies() -> impl Strategy<Value = LeiosHeaderBody> {
+    let eb_announcements = prop_oneof![
+        (hashes(), u32s())
+            .prop_map(|(eb_hash, eb_size)| Nullable::Some(EbAnnouncement { eb_hash, eb_size })),
+        Just(Nullable::Null),
+    ];
+    (praos_header_bodies(), any::<bool>(), eb_announcements).prop_map(
+        |(praos, block_body_contains_leios_cert, eb_announcement)| LeiosHeaderBody {
+            block_number: praos.block_number,
+            slot: praos.slot,
+            prev_hash: praos.prev_hash,
+            issuer_vkey: praos.issuer_vkey,
+            vrf_vkey: praos.vrf_vkey,
+            vrf_result: praos.vrf_result,
+            block_body_size: praos.block_body_size,
+            block_body_hash: praos.block_body_hash,
+            operational_cert: praos.operational_cert,
+            protocol_version: praos.protocol_version,
+            block_body_contains_leios_cert,
+            eb_announcement,
+        },
+    )
+}
+
+/// Headers of either body form.
+fn headers() -> impl Strategy<Value = Header<'static>> {
+    let bodies = prop_oneof![
+        praos_header_bodies().prop_map(HeaderBody::Praos),
+        leios_header_bodies().prop_map(HeaderBody::Leios),
+    ];
+    (bodies, bytes_of(448)).prop_map(|(header_body, body_signature)| Header {
+        header_body: header_body.into(),
+        body_signature,
+    })
+}
+
+proptest! {
+    #[test]
+    fn header_round_trips_through_cbor(header in headers()) {
+        let bytes = minicbor::to_vec(&header).unwrap();
+        let decoded: Header = minicbor::decode(&bytes).unwrap();
+        prop_assert_eq!(&*decoded.header_body, &*header.header_body);
+        prop_assert_eq!(&decoded.body_signature, &header.body_signature);
+        prop_assert_eq!(minicbor::to_vec(&decoded).unwrap(), bytes);
+    }
 }
 
 /// A `proposal_procedure` whose `gov_action` is a `parameter_change_action`
