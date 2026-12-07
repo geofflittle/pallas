@@ -5,6 +5,7 @@ use super::{
     PraosHeaderBody, ProposalProcedure, Set, SetArm, StakeCredential, TransactionBody,
     TransactionOutput, Value, VrfCert, WitnessSet,
 };
+use crate::{BigInt, Nonce, NonceVariant};
 use pallas_codec::minicbor;
 use pallas_codec::utils::{Bytes, KeepRaw, Nullable};
 use pallas_crypto::hash::{Hash, Hasher};
@@ -411,29 +412,53 @@ const DIJKSTRANET_BLOCKS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-/// The columns of `test_data/dijkstranet-header-readings.txt`, in order.
-const HEADER_READING_COLUMNS: &str = "name block_no slot prev issuer_vk vrf_vk vrf_output vrf_proof body_size body_hash ocert_hot_vk ocert_n ocert_kes_period ocert_sigma version sig hash";
+/// Musashi headers in the twelve field Leios form, provenance in `test_data/dijkstra-fixtures.md`.
+const MUSASHI_HEADERS: &[(&str, &str)] = &[
+    (
+        "musashi-132627",
+        include_str!("../../../test_data/musashi-132627.header"),
+    ),
+    (
+        "musashi-132631",
+        include_str!("../../../test_data/musashi-132631.header"),
+    ),
+    (
+        "musashi-132637",
+        include_str!("../../../test_data/musashi-132637.header"),
+    ),
+    (
+        "musashi-132645",
+        include_str!("../../../test_data/musashi-132645.header"),
+    ),
+];
 
-/// The node's reading of each Dijkstranet header, as the CBOR of each field, by block name.
-fn dijkstranet_header_readings() -> BTreeMap<&'static str, [&'static str; 16]> {
-    let mut lines = include_str!("../../../test_data/dijkstranet-header-readings.txt").lines();
-    assert_eq!(
-        lines.next(),
-        Some(HEADER_READING_COLUMNS),
-        "header readings columns"
-    );
+/// The node's reading of each header in a readings file, as the CBOR of each column, by header name.
+fn header_readings(
+    file: &'static str,
+) -> BTreeMap<&'static str, BTreeMap<&'static str, &'static str>> {
+    let mut lines = file.lines();
+    let columns = lines
+        .next()
+        .unwrap_or_default()
+        .split(' ')
+        .collect::<Vec<_>>();
     lines
         .map(|line| {
-            let mut columns = line.split(' ');
-            let name = columns.next().unwrap_or_default();
-            let fields = columns.collect::<Vec<_>>().try_into();
-            let fields = fields.unwrap_or_else(|fields: Vec<_>| {
-                panic!(
-                    "{name}: a header reading has 16 fields, not {}",
-                    fields.len()
-                )
-            });
-            (name, fields)
+            let fields = line.split(' ').collect::<Vec<_>>();
+            assert_eq!(
+                fields.len(),
+                columns.len(),
+                "{}: a field for each column",
+                fields[0]
+            );
+            (
+                fields[0],
+                columns[1..]
+                    .iter()
+                    .copied()
+                    .zip(fields[1..].iter().copied())
+                    .collect(),
+            )
         })
         .collect()
 }
@@ -443,33 +468,64 @@ fn cbor_hex<T: minicbor::Encode<()>>(value: &T) -> String {
     hex::encode(minicbor::to_vec(value).unwrap())
 }
 
+/// The ledger's leader value, the natural number whose big endian bytes are a leader output.
+fn leader_value(output: &[u8]) -> BigInt {
+    let start = output
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(output.len());
+    BigInt::BigUInt(output[start..].to_vec().into())
+}
+
+/// The ledger's nonce value, the Blake2b-256 of a nonce output.
+fn nonce_value(output: &[u8]) -> Nonce {
+    Nonce {
+        variant: NonceVariant::Nonce,
+        hash: Some(Hasher::<256>::hash(output)),
+    }
+}
+
 #[test]
-fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
-    let readings = dijkstranet_header_readings();
+fn dijkstra_headers_read_as_the_node_reads_them() {
+    let mut readings = header_readings(include_str!(
+        "../../../test_data/dijkstranet-header-readings.txt"
+    ));
+    readings.extend(header_readings(include_str!(
+        "../../../test_data/musashi-header-readings.txt"
+    )));
+    let headers = DIJKSTRANET_BLOCKS
+        .iter()
+        .map(|(name, block_hex, _)| {
+            let bytes = hex::decode(block_hex).unwrap();
+            let (_, block): BlockWrapper = minicbor::decode(&bytes).unwrap();
+            (*name, block.header.raw_cbor().to_vec())
+        })
+        .chain(
+            MUSASHI_HEADERS
+                .iter()
+                .map(|(name, header_hex)| (*name, hex::decode(header_hex).unwrap())),
+        )
+        .collect::<BTreeMap<_, _>>();
     assert_eq!(
-        readings.keys().copied().collect::<BTreeSet<_>>(),
-        DIJKSTRANET_BLOCKS.iter().map(|(name, ..)| *name).collect(),
-        "a header reading for each Dijkstranet block"
+        readings.keys().collect::<Vec<_>>(),
+        headers.keys().collect::<Vec<_>>(),
+        "a reading for each header"
     );
 
-    for (name, block_hex, tx_ids) in DIJKSTRANET_BLOCKS {
-        let bytes = hex::decode(block_hex).unwrap();
-
-        let (era, block): BlockWrapper = minicbor::decode(&bytes)
-            .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra block: {e}"));
-        assert_eq!(era, 8, "{name}: block wrapper tag");
-
+    for (name, bytes) in &headers {
+        let header: KeepRaw<Header> = minicbor::decode(bytes)
+            .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra header: {e}"));
         let Header {
             header_body,
             body_signature,
-        } = &*block.header;
-        let HeaderBody::Praos(PraosHeaderBody {
+        } = &*header;
+        let (HeaderBody::Praos(PraosHeaderBody {
             block_number,
-            slot: slot_number,
+            slot,
             prev_hash,
             issuer_vkey,
             vrf_vkey,
-            vrf_result: VrfCert(output, proof),
+            vrf_result: VrfCert(vrf_output, vrf_proof),
             block_body_size,
             block_body_hash,
             operational_cert:
@@ -480,97 +536,136 @@ fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
                     operational_cert_sigma,
                 },
             protocol_version,
-        }) = header_body
-        else {
-            panic!("{name}: a Dijkstranet header body has the ten field Praos form");
-        };
-        let [
-            block_no,
+        })
+        | HeaderBody::Leios(LeiosHeaderBody {
+            block_number,
             slot,
-            prev,
-            issuer_vk,
-            vrf_vk,
-            vrf_output,
-            vrf_proof,
-            body_size,
-            body_hash,
-            ocert_hot_vk,
-            ocert_n,
-            ocert_kes_period,
-            ocert_sigma,
-            version,
-            sig,
-            hash,
-        ] = readings[name];
-        let node_output: Bytes = minicbor::decode(&hex::decode(vrf_output).unwrap()).unwrap();
-        // The Praos leader and nonce values are Blake2b-256 of "L" or "N" followed by the VRF output.
-        let [leader_value, nonce_value] = (*b"LN").map(|usage| {
-            cbor_hex(&Hasher::<256>::hash(
-                &[&[usage][..], &node_output[..]].concat(),
-            ))
-        });
-        for (field, pallas, node) in [
-            ("prev_hash()", cbor_hex(&header_body.prev_hash()), prev),
+            prev_hash,
+            issuer_vkey,
+            vrf_vkey,
+            vrf_result: VrfCert(vrf_output, vrf_proof),
+            block_body_size,
+            block_body_hash,
+            operational_cert:
+                OperationalCert {
+                    operational_cert_hot_vkey,
+                    operational_cert_sequence_number,
+                    operational_cert_kes_period,
+                    operational_cert_sigma,
+                },
+            protocol_version,
+            ..
+        })) = header_body;
+        let mut values = vec![
+            (
+                "block_number()",
+                "block_no",
+                cbor_hex(&header_body.block_number()),
+            ),
+            ("slot()", "slot", cbor_hex(&header_body.slot())),
+            ("prev_hash()", "prev", cbor_hex(&header_body.prev_hash())),
             (
                 "issuer_vkey()",
+                "issuer_vk",
                 cbor_hex(header_body.issuer_vkey()),
-                issuer_vk,
             ),
-            ("vrf_vkey()", cbor_hex(header_body.vrf_vkey()), vrf_vk),
+            ("vrf_vkey()", "vrf_vk", cbor_hex(header_body.vrf_vkey())),
+            (
+                "block_body_size()",
+                "body_size",
+                cbor_hex(&header_body.block_body_size()),
+            ),
             (
                 "block_body_hash()",
+                "body_hash",
                 cbor_hex(&header_body.block_body_hash()),
-                body_hash,
             ),
             (
                 "leader_vrf_output()",
-                cbor_hex(&Bytes::from(header_body.leader_vrf_output())),
-                leader_value.as_str(),
+                "leader_value",
+                cbor_hex(&leader_value(&header_body.leader_vrf_output())),
             ),
             (
                 "nonce_vrf_output()",
-                cbor_hex(&Bytes::from(header_body.nonce_vrf_output())),
-                nonce_value.as_str(),
+                "nonce_value",
+                cbor_hex(&nonce_value(&header_body.nonce_vrf_output())),
             ),
-            ("block_number", cbor_hex(block_number), block_no),
-            ("slot", cbor_hex(slot_number), slot),
-            ("prev_hash", cbor_hex(prev_hash), prev),
-            ("issuer_vkey", cbor_hex(issuer_vkey), issuer_vk),
-            ("vrf_vkey", cbor_hex(vrf_vkey), vrf_vk),
-            ("vrf_result output", cbor_hex(output), vrf_output),
-            ("vrf_result proof", cbor_hex(proof), vrf_proof),
-            ("block_body_size", cbor_hex(block_body_size), body_size),
-            ("block_body_hash", cbor_hex(block_body_hash), body_hash),
+            ("block_number", "block_no", cbor_hex(block_number)),
+            ("slot", "slot", cbor_hex(slot)),
+            ("prev_hash", "prev", cbor_hex(prev_hash)),
+            ("issuer_vkey", "issuer_vk", cbor_hex(issuer_vkey)),
+            ("vrf_vkey", "vrf_vk", cbor_hex(vrf_vkey)),
+            ("vrf_result output", "vrf_output", cbor_hex(vrf_output)),
+            ("vrf_result proof", "vrf_proof", cbor_hex(vrf_proof)),
+            ("block_body_size", "body_size", cbor_hex(block_body_size)),
+            ("block_body_hash", "body_hash", cbor_hex(block_body_hash)),
             (
                 "operational_cert_hot_vkey",
+                "ocert_hot_vk",
                 cbor_hex(operational_cert_hot_vkey),
-                ocert_hot_vk,
             ),
             (
                 "operational_cert_sequence_number",
+                "ocert_n",
                 cbor_hex(operational_cert_sequence_number),
-                ocert_n,
             ),
             (
                 "operational_cert_kes_period",
+                "ocert_kes_period",
                 cbor_hex(operational_cert_kes_period),
-                ocert_kes_period,
             ),
             (
                 "operational_cert_sigma",
+                "ocert_sigma",
                 cbor_hex(operational_cert_sigma),
-                ocert_sigma,
             ),
-            ("protocol_version", cbor_hex(protocol_version), version),
-            ("body_signature", cbor_hex(body_signature), sig),
+            ("protocol_version", "version", cbor_hex(protocol_version)),
+            ("body_signature", "sig", cbor_hex(body_signature)),
             (
                 "header hash",
-                cbor_hex(&Hasher::<256>::hash(block.header.raw_cbor())),
-                hash,
+                "hash",
+                cbor_hex(&Hasher::<256>::hash(header.raw_cbor())),
             ),
-        ] {
-            assert_eq!(pallas, node, "{name}: {field}");
+        ];
+        if let HeaderBody::Leios(LeiosHeaderBody {
+            block_body_contains_leios_cert,
+            eb_announcement,
+            ..
+        }) = header_body
+        {
+            values.extend([
+                (
+                    "block_body_contains_leios_cert",
+                    "leios_cert",
+                    cbor_hex(block_body_contains_leios_cert),
+                ),
+                ("eb_announcement", "eb", cbor_hex(eb_announcement)),
+            ]);
         }
+
+        let reading = &readings[name];
+        assert_eq!(
+            values
+                .iter()
+                .map(|(_, column, _)| *column)
+                .collect::<BTreeSet<_>>(),
+            reading.keys().copied().collect(),
+            "{name}: each column of the reading is compared"
+        );
+        for (accessor, column, pallas) in values {
+            assert_eq!(pallas, reading[column], "{name}: {accessor}");
+        }
+    }
+}
+
+#[test]
+fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
+    for (name, block_hex, tx_ids) in DIJKSTRANET_BLOCKS {
+        let bytes = hex::decode(block_hex).unwrap();
+
+        let (era, block): BlockWrapper = minicbor::decode(&bytes)
+            .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra block: {e}"));
+        assert_eq!(era, 8, "{name}: block wrapper tag");
 
         let ids: Vec<String> = block
             .block_body

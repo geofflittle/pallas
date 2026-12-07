@@ -235,3 +235,44 @@ are the body signature and the header hash.
 
 The writer does not build at the chain's ledger commit `95b36905`, so the
 readings come from the later commit above.
+
+The `leader_value` and `nonce_value` columns are the ledger's
+`vrfLeaderValue` and `vrfNonceValue` of the VRF output. They come from the
+reference writer image tagged `cb14cb3d3733-9df9f98cce86-4c90ae79ad05`
+(content hash
+`sha256:8f6abbf06e98096a6ca1a8850c0ff5b58933c971dcd8e508ecf32e6861ed10aa`),
+at the same ledger commit, whose other columns equal byte for byte the ones
+the image above wrote.
+
+## Musashi headers
+
+Headers from Musashi, as lowercase hex of the header CBOR, no trailing
+newline. Each header body has the twelve field Leios form, and the four
+headers hold each pairing of the Leios certificate flag and the endorser
+block announcement. Each is cut from the block the Dolos utxorpc
+`DumpHistory` call served on 2026-12-07.
+
+| | |
+| --- | --- |
+| network | Musashi |
+| source | `u5c.musashi.sundae.fi:443`, `DumpHistory` from slot 3000000 |
+
+| file | slot | block | hash | bytes | why |
+| --- | --- | --- | --- | --- | --- |
+| musashi-132627.header | 3000001 | 132627 | `b8f42e75f1b89b8c3e1cf3b14fd2eb16c8f13e8ec86c827fdd79d76bde8b0dfd` | 896 | a Leios certificate and an announcement |
+| musashi-132631.header | 3000161 | 132631 | `fc4e980ea194f08fe93f785b08e534c67fc21bf1bad489d27bdbdecb2df0f785` | 900 | an announcement without a certificate |
+| musashi-132637.header | 3000301 | 132637 | `a0206349c89a18d4ff44d74a42b673bba0adfe76a1f0c064e3a585665ef097ed` | 860 | neither a certificate nor an announcement |
+| musashi-132645.header | 3000430 | 132645 | `74673cd47d41d8ab4c164f528c5f85e30f65eb4c3a1aac17dbc0c41126f757f5` | 859 | a Leios certificate without an announcement |
+
+Each hash is blake2b-256 of the whole header CBOR, read with a Python CBOR
+reader rather than pallas, and equals the hash the node gives.
+
+### Header readings
+
+`musashi-header-readings.txt` holds the node's reading of each header above
+in the columns of the Dijkstranet readings, with `leios_cert` and `eb` after
+`version`. `leios_cert` is the CBOR of the certificate flag, and `eb` is the
+CBOR of the endorser block announcement, or CBOR null when the header
+announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`, at the
+ledger commit and from the image of the `leader_value` and `nonce_value`
+columns above.
