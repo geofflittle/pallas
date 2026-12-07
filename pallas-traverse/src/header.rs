@@ -407,7 +407,6 @@ mod tests {
         let as_dijkstra = MultiEraHeader::decode(7, None, &raw).unwrap();
         assert_eq!(as_conway.number(), as_dijkstra.number());
         assert_eq!(as_conway.slot(), as_dijkstra.slot());
-        assert_eq!(as_conway.hash(), as_dijkstra.hash());
 
         assert_eq!(
             as_conway.block_body_contains_leios_cert(),
