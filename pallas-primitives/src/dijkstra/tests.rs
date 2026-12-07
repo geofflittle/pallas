@@ -121,13 +121,12 @@ fn block_of(name: &str) -> Block<'static> {
     block
 }
 
-fn header_of(name: &str) -> Header {
-    let block = block_of(name);
-    minicbor::decode(block.header.raw_cbor()).unwrap()
+fn header_of(name: &str) -> Header<'static> {
+    block_of(name).header.unwrap()
 }
 
-fn leios(header: &Header) -> &LeiosHeaderBody {
-    match &header.header_body {
+fn leios<'a>(header: &'a Header) -> &'a LeiosHeaderBody {
+    match &*header.header_body {
         HeaderBody::Leios(body) => body,
         HeaderBody::Praos(_) => panic!("expected the twelve field Leios header body"),
     }
@@ -555,7 +554,7 @@ fn dijkstra_headers_read_as_the_node_reads_them() {
                 },
             protocol_version,
             ..
-        })) = header_body;
+        })) = &**header_body;
         let mut values = vec![
             (
                 "block_number()",
@@ -637,7 +636,7 @@ fn dijkstra_headers_read_as_the_node_reads_them() {
             block_body_contains_leios_cert,
             eb_announcement,
             ..
-        }) = header_body
+        }) = &**header_body
         {
             values.extend([
                 (
@@ -1363,7 +1362,7 @@ fn a_header_body_in_an_indefinite_array_reads_by_its_element_count() {
     let (_, block): (u16, crate::conway::Block) = minicbor::decode(&conway).unwrap();
     let praos = with_indefinite_header_body(block.header.raw_cbor());
     let header: Header = minicbor::decode(&praos).unwrap();
-    let HeaderBody::Praos(body) = &header.header_body else {
+    let HeaderBody::Praos(body) = &*header.header_body else {
         panic!("ten fields to a break should read as the Praos form");
     };
     assert_eq!(body, &block.header.header_body);
@@ -1371,7 +1370,7 @@ fn a_header_body_in_an_indefinite_array_reads_by_its_element_count() {
     let dijkstra = block_of("dijkstra1");
     let leios_raw = with_indefinite_header_body(dijkstra.header.raw_cbor());
     let header: Header = minicbor::decode(&leios_raw).unwrap();
-    let HeaderBody::Leios(body) = &header.header_body else {
+    let HeaderBody::Leios(body) = &*header.header_body else {
         panic!("twelve fields to a break should read as the Leios form");
     };
     assert_eq!(body, leios(&header_of("dijkstra1")));
@@ -1384,7 +1383,7 @@ fn a_ten_field_header_body_reads_as_the_praos_form() {
     let raw = block.header.raw_cbor();
 
     let header: Header = minicbor::decode(raw).unwrap();
-    let HeaderBody::Praos(body) = &header.header_body else {
+    let HeaderBody::Praos(body) = &*header.header_body else {
         panic!("a ten field header body should read as the Praos form");
     };
     assert_eq!(body, &block.header.header_body);
@@ -1494,13 +1493,13 @@ fn leios_header_bodies() -> impl Strategy<Value = LeiosHeaderBody> {
 }
 
 /// Headers of either body form.
-fn headers() -> impl Strategy<Value = Header> {
+fn headers() -> impl Strategy<Value = Header<'static>> {
     let bodies = prop_oneof![
         praos_header_bodies().prop_map(HeaderBody::Praos),
         leios_header_bodies().prop_map(HeaderBody::Leios),
     ];
     (bodies, bytes_of(448)).prop_map(|(header_body, body_signature)| Header {
-        header_body,
+        header_body: header_body.into(),
         body_signature,
     })
 }
@@ -1510,7 +1509,8 @@ proptest! {
     fn header_round_trips_through_cbor(header in headers()) {
         let bytes = minicbor::to_vec(&header).unwrap();
         let decoded: Header = minicbor::decode(&bytes).unwrap();
-        prop_assert_eq!(&decoded, &header);
+        prop_assert_eq!(&*decoded.header_body, &*header.header_body);
+        prop_assert_eq!(&decoded.body_signature, &header.body_signature);
         prop_assert_eq!(minicbor::to_vec(&decoded).unwrap(), bytes);
     }
 }

@@ -179,7 +179,7 @@ impl<'b> MultiEraHeader<'b> {
     pub fn block_body_contains_leios_cert(&self) -> Option<bool> {
         match self {
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => match &x.header_body {
+            MultiEraHeader::Dijkstra(x) => match x.header_body.deref() {
                 dijkstra::HeaderBody::Leios(body) => Some(body.block_body_contains_leios_cert),
                 dijkstra::HeaderBody::Praos(_) => None,
             },
@@ -192,7 +192,7 @@ impl<'b> MultiEraHeader<'b> {
     #[cfg(feature = "unstable")]
     pub fn eb_announcement(&self) -> Option<&dijkstra::EbAnnouncement> {
         match self {
-            MultiEraHeader::Dijkstra(x) => match &x.header_body {
+            MultiEraHeader::Dijkstra(x) => match x.header_body.deref() {
                 dijkstra::HeaderBody::Leios(body) => match &body.eb_announcement {
                     pallas_primitives::Nullable::Some(a) => Some(a),
                     _ => None,
@@ -232,7 +232,7 @@ impl<'b> MultiEraHeader<'b> {
     }
 
     #[cfg(feature = "unstable")]
-    pub fn as_dijkstra(&self) -> Option<&dijkstra::Header> {
+    pub fn as_dijkstra(&self) -> Option<&dijkstra::Header<'b>> {
         match self {
             MultiEraHeader::Dijkstra(x) => Some(x.deref()),
             _ => None,
