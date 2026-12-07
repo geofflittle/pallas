@@ -1,11 +1,12 @@
 use super::{
     AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockTransaction,
-    Certificate, CostModels, DRep, EndorserBlock, GovAction, Guards, Header, MempoolTransaction,
-    NativeScript, NonEmptySet, ProposalProcedure, Set, SetArm, StakeCredential, TransactionBody,
-    TransactionOutput, Value, WitnessSet,
+    Certificate, CostModels, DRep, EndorserBlock, GovAction, Guards, Header, HeaderBody,
+    LeiosHeaderBody, MempoolTransaction, NativeScript, NonEmptySet, ProposalProcedure, Set, SetArm,
+    StakeCredential, TransactionBody, TransactionOutput, Value, WitnessSet,
 };
 use pallas_codec::minicbor;
 use pallas_codec::utils::{KeepRaw, Nullable};
+use pallas_crypto::hash::Hasher;
 
 type BlockWrapper<'b> = (u16, Block<'b>);
 
@@ -118,6 +119,13 @@ fn block_of(name: &str) -> Block<'static> {
 
 fn header_of(name: &str) -> Header<'static> {
     block_of(name).header.unwrap()
+}
+
+fn leios<'a>(header: &'a Header) -> &'a LeiosHeaderBody {
+    match &*header.header_body {
+        HeaderBody::Leios(body) => body,
+        HeaderBody::Praos(_) => panic!("expected the twelve field Leios header body"),
+    }
 }
 
 #[test]
@@ -297,6 +305,133 @@ fn transactions_with_indefinite_length_byte_strings_decode_and_keep_their_ids() 
     }
 }
 
+/// Dijkstranet blocks with their transaction ids, provenance in `test_data/dijkstra-fixtures.md`.
+const DIJKSTRANET_BLOCKS: &[(&str, &str, &[&str])] = &[
+    (
+        "dijkstranet-66086",
+        include_str!("../../../test_data/dijkstranet-66086.block"),
+        &["d43fe27b4a7343dc74708d8249721feac1fca1715403abd37b6b47f4a4f70514"],
+    ),
+    (
+        "dijkstranet-66639",
+        include_str!("../../../test_data/dijkstranet-66639.block"),
+        &["1a0f3695f4a2eb8ccc81cef4907fb2fb417656353afce622a9c4366eff8e109c"],
+    ),
+    (
+        "dijkstranet-67128",
+        include_str!("../../../test_data/dijkstranet-67128.block"),
+        &["44c8e0fb792791b5fc62c23ec1e0628d7ebe4bc9a405010297cb9110498683f1"],
+    ),
+    (
+        "dijkstranet-68330",
+        include_str!("../../../test_data/dijkstranet-68330.block"),
+        &["395c71f98f21dffd5483e952e35bef29262f51c95e85eb03508fbc8e86cba346"],
+    ),
+    (
+        "dijkstranet-83548",
+        include_str!("../../../test_data/dijkstranet-83548.block"),
+        &["31afb7ab7cda6aa98bebf8b253c8fa490d6ddf61b77517c2b2d40527ee4d75c0"],
+    ),
+    (
+        "dijkstranet-100887",
+        include_str!("../../../test_data/dijkstranet-100887.block"),
+        &["0af0fec1ce41f40f4547492ff2e2abbfcca0a80b2a4cd77a60184005af8aa5d4"],
+    ),
+    (
+        "dijkstranet-100930",
+        include_str!("../../../test_data/dijkstranet-100930.block"),
+        &["0266f3298ea1db321eb5972d1579ebff9fc7be489300bd8cf7e399d659d5133e"],
+    ),
+    (
+        "dijkstranet-100933",
+        include_str!("../../../test_data/dijkstranet-100933.block"),
+        &["306735fd4f18141d55d609499980c2c3dc14cb3479c7c1468bab6d7961dd7bef"],
+    ),
+    (
+        "dijkstranet-101244",
+        include_str!("../../../test_data/dijkstranet-101244.block"),
+        &["f86e2ad6b52d61a4e88cf0547a1d1af59a19c278f56af50593090becb86fb1ed"],
+    ),
+    (
+        "dijkstranet-101801",
+        include_str!("../../../test_data/dijkstranet-101801.block"),
+        &["1777608f1e9ce0d46c5edef8ab86d44aa1cefdaf1657f6a699808c69e216569d"],
+    ),
+    (
+        "dijkstranet-101807",
+        include_str!("../../../test_data/dijkstranet-101807.block"),
+        &["53d78059eb3ef662f533d373b16b7f54d9c5cb67d31efed3636564cf05c3faa7"],
+    ),
+    (
+        "dijkstranet-101810",
+        include_str!("../../../test_data/dijkstranet-101810.block"),
+        &["ddb3a4f0227b1e8fbdc17f269ef4b347aa367381660bdf17318fc99ecc4e188e"],
+    ),
+    (
+        "dijkstranet-101816",
+        include_str!("../../../test_data/dijkstranet-101816.block"),
+        &["d47a1a3065882d0a61d19e71d937eb9a45ece43ae59f14ec594d4fc23782695b"],
+    ),
+    (
+        "dijkstranet-101821",
+        include_str!("../../../test_data/dijkstranet-101821.block"),
+        &["c651a23cb67c2434d1768c6e0e457b4e88f121637c17d082c01827adaf3ee0d8"],
+    ),
+    (
+        "dijkstranet-104912",
+        include_str!("../../../test_data/dijkstranet-104912.block"),
+        &["3ea15dba4b39188058f449e4b02c8d034fc04754a7c45690a0e5c603cda63998"],
+    ),
+    (
+        "dijkstranet-105251",
+        include_str!("../../../test_data/dijkstranet-105251.block"),
+        &["509983f270ef14f28779045a5a62e64507ba97e1eda371a82a475dce85919b5b"],
+    ),
+    (
+        "dijkstranet-108317",
+        include_str!("../../../test_data/dijkstranet-108317.block"),
+        &["34f7777ec0618f637bf31c34d1a74288f83452b57fd86edeef8469aea11a9bda"],
+    ),
+    (
+        "dijkstranet-126727",
+        include_str!("../../../test_data/dijkstranet-126727.block"),
+        &[
+            "5aded5626162eeba270690e57a4741c1be9a37e62d9c7af938f5c5a2d6b7f4ad",
+            "c8ef3e0d778120a05b2ec806bd10a6127bb12e00db9cdd84b48e563a0cf4e6d9",
+        ],
+    ),
+    (
+        "dijkstranet-153913",
+        include_str!("../../../test_data/dijkstranet-153913.block"),
+        &["94ac9a72722a64b9f96e14051c3ec528548aa166cc8277ffd33d1c9aa03ae7c8"],
+    ),
+];
+
+#[test]
+fn dijkstranet_blocks_decode_with_their_ids_and_reencode() {
+    for (name, block_hex, tx_ids) in DIJKSTRANET_BLOCKS {
+        let bytes = hex::decode(block_hex).unwrap();
+
+        let (era, block): BlockWrapper = minicbor::decode(&bytes)
+            .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra block: {e}"));
+        assert_eq!(era, 8, "{name}: block wrapper tag");
+
+        let ids: Vec<String> = block
+            .block_body
+            .transactions
+            .iter()
+            .map(|tx| hex::encode(Hasher::<256>::hash(tx.transaction_body.raw_cbor())))
+            .collect();
+        assert_eq!(ids, *tx_ids, "{name}: transaction ids");
+
+        assert_eq!(
+            hex::encode(minicbor::to_vec((era, &block)).unwrap()),
+            *block_hex,
+            "{name}: the block should re-encode to the bytes it was read from"
+        );
+    }
+}
+
 /// Transactions holding a PlutusV4 witness script, in their own witness set or a sub transaction's.
 const V4_WITNESS_TXS: &[(&str, &str)] = &[
     (
@@ -380,10 +515,10 @@ fn dijkstra_header_is_not_a_babbage_header() {
 
         let as_dijkstra: Header = minicbor::decode(raw).unwrap();
 
-        let leios_tail = minicbor::to_vec(as_dijkstra.header_body.block_body_contains_leios_cert)
+        let leios_tail = minicbor::to_vec(leios(&as_dijkstra).block_body_contains_leios_cert)
             .unwrap()
             .len()
-            + minicbor::to_vec(&as_dijkstra.header_body.eb_announcement)
+            + minicbor::to_vec(&leios(&as_dijkstra).eb_announcement)
                 .unwrap()
                 .len();
         assert_eq!(
@@ -396,24 +531,20 @@ fn dijkstra_header_is_not_a_babbage_header() {
     }
 
     let empty: Header = header_of("dijkstra1");
-    assert!(!empty.header_body.block_body_contains_leios_cert);
+    assert!(!leios(&empty).block_body_contains_leios_cert);
     assert!(matches!(
-        empty.header_body.eb_announcement,
+        leios(&empty).eb_announcement,
         crate::Nullable::Null
     ));
 
     let populated: Header = header_of("dijkstra8");
-    assert!(populated.header_body.block_body_contains_leios_cert);
+    assert!(leios(&populated).block_body_contains_leios_cert);
     assert!(matches!(
-        populated.header_body.eb_announcement,
+        leios(&populated).eb_announcement,
         crate::Nullable::Some(_)
     ));
 
-    let width = |h: &Header| {
-        minicbor::to_vec(&h.header_body.eb_announcement)
-            .unwrap()
-            .len()
-    };
+    let width = |h: &Header| minicbor::to_vec(&leios(h).eb_announcement).unwrap().len();
     assert_eq!(width(&empty), 1, "a nil announcement is one byte");
     assert!(
         width(&populated) > 32,
@@ -898,16 +1029,109 @@ fn every_leios_fetch_citation_matches_the_leios_fetch_messages() {
 }
 
 #[test]
-fn conway_header_is_refused_as_dijkstra() {
+fn an_eleven_field_header_body_is_refused() {
+    let header = header_of("dijkstra1");
+    let body = leios(&header);
+
+    let mut e = minicbor::Encoder::new(Vec::new());
+    e.array(2).unwrap();
+    e.array(11).unwrap();
+    e.encode(body.block_number).unwrap();
+    e.encode(body.slot).unwrap();
+    e.encode(body.prev_hash).unwrap();
+    e.encode(&body.issuer_vkey).unwrap();
+    e.encode(&body.vrf_vkey).unwrap();
+    e.encode(&body.vrf_result).unwrap();
+    e.encode(body.block_body_size).unwrap();
+    e.encode(body.block_body_hash).unwrap();
+    e.encode(&body.operational_cert).unwrap();
+    e.encode(body.protocol_version).unwrap();
+    e.encode(body.block_body_contains_leios_cert).unwrap();
+    e.encode(&header.body_signature).unwrap();
+    let raw = e.into_writer();
+
+    let mut full = minicbor::Encoder::new(Vec::new());
+    full.array(2).unwrap();
+    full.array(12).unwrap();
+    full.encode(body.block_number).unwrap();
+    full.encode(body.slot).unwrap();
+    full.encode(body.prev_hash).unwrap();
+    full.encode(&body.issuer_vkey).unwrap();
+    full.encode(&body.vrf_vkey).unwrap();
+    full.encode(&body.vrf_result).unwrap();
+    full.encode(body.block_body_size).unwrap();
+    full.encode(body.block_body_hash).unwrap();
+    full.encode(&body.operational_cert).unwrap();
+    full.encode(body.protocol_version).unwrap();
+    full.encode(body.block_body_contains_leios_cert).unwrap();
+    full.encode(&body.eb_announcement).unwrap();
+    full.encode(&header.body_signature).unwrap();
+    assert_eq!(
+        full.into_writer(),
+        minicbor::to_vec(&header).unwrap(),
+        "the hand built twelve field header should equal the fixture's header"
+    );
+
+    let decoded: Result<Header, _> = minicbor::decode(&raw);
+    let err = decoded.expect_err("an eleven field header body must not decode");
+    assert!(
+        err.to_string().contains("missing value at index 11"),
+        "refused for another reason: {err}"
+    );
+}
+
+/// Rewrites a header's body array with an indefinite length head and a break.
+fn with_indefinite_header_body(raw: &[u8]) -> Vec<u8> {
+    let mut d = minicbor::Decoder::new(raw);
+    d.array().unwrap();
+    let start = d.position();
+    let fields = d.array().unwrap().unwrap();
+    let contents = d.position();
+    for _ in 0..fields {
+        d.skip().unwrap();
+    }
+    let end = d.position();
+
+    let mut out = raw[..start].to_vec();
+    out.push(0x9f);
+    out.extend_from_slice(&raw[contents..end]);
+    out.push(0xff);
+    out.extend_from_slice(&raw[end..]);
+    out
+}
+
+#[test]
+fn a_header_body_in_an_indefinite_array_reads_by_its_element_count() {
+    let conway = hex::decode(include_str!("../../../test_data/conway1.block")).unwrap();
+    let (_, block): (u16, crate::conway::Block) = minicbor::decode(&conway).unwrap();
+    let praos = with_indefinite_header_body(block.header.raw_cbor());
+    let header: Header = minicbor::decode(&praos).unwrap();
+    let HeaderBody::Praos(body) = &*header.header_body else {
+        panic!("ten fields to a break should read as the Praos form");
+    };
+    assert_eq!(body, &block.header.header_body);
+
+    let dijkstra = block_of("dijkstra1");
+    let leios_raw = with_indefinite_header_body(dijkstra.header.raw_cbor());
+    let header: Header = minicbor::decode(&leios_raw).unwrap();
+    let HeaderBody::Leios(body) = &*header.header_body else {
+        panic!("twelve fields to a break should read as the Leios form");
+    };
+    assert_eq!(body, leios(&header_of("dijkstra1")));
+}
+
+#[test]
+fn a_ten_field_header_body_reads_as_the_praos_form() {
     let conway = hex::decode(include_str!("../../../test_data/conway1.block")).unwrap();
     let (_, block): (u16, crate::conway::Block) = minicbor::decode(&conway).unwrap();
     let raw = block.header.raw_cbor();
 
-    let decoded: Result<KeepRaw<'_, Header>, _> = minicbor::decode(raw);
-    assert!(
-        decoded.is_err(),
-        "a ten field Conway header must not decode as a Dijkstra header"
-    );
+    let header: Header = minicbor::decode(raw).unwrap();
+    let HeaderBody::Praos(body) = &*header.header_body else {
+        panic!("a ten field header body should read as the Praos form");
+    };
+    assert_eq!(body, &block.header.header_body);
+    assert_eq!(minicbor::to_vec(&header).unwrap(), raw);
 }
 
 /// A `proposal_procedure` whose `gov_action` is a `parameter_change_action`
@@ -1258,7 +1482,7 @@ fn a_block_carrying_both_leios_fields_reads_both() {
 
     // The header's flag and the body's slot are independent, and they agree.
     assert!(
-        header.header_body.block_body_contains_leios_cert,
+        leios(&header).block_body_contains_leios_cert,
         "dijkstra8 is a block whose header says it carries a certificate"
     );
 
@@ -1281,7 +1505,7 @@ fn a_block_carrying_both_leios_fields_reads_both() {
         "a BLS12-381 signature is 48 bytes"
     );
 
-    let crate::Nullable::Some(announcement) = &header.header_body.eb_announcement else {
+    let crate::Nullable::Some(announcement) = &leios(&header).eb_announcement else {
         panic!("dijkstra8 must carry an endorser block announcement");
     };
     assert_eq!(
@@ -1305,9 +1529,9 @@ fn a_certificate_travels_without_an_announcement() {
     let block = block_of("dijkstra9");
     let header = header_of("dijkstra9");
 
-    assert!(header.header_body.block_body_contains_leios_cert);
+    assert!(leios(&header).block_body_contains_leios_cert);
     assert!(
-        matches!(header.header_body.eb_announcement, crate::Nullable::Null),
+        matches!(leios(&header).eb_announcement, crate::Nullable::Null),
         "dijkstra9 is the block that certifies without announcing"
     );
 
@@ -1338,15 +1562,12 @@ fn a_certificate_travels_without_an_announcement() {
         plain.block_body.leios_certificate,
         crate::Nullable::Null
     ));
+    let plain_header = header_of("dijkstra11");
     assert!(matches!(
-        header_of("dijkstra11").header_body.eb_announcement,
+        leios(&plain_header).eb_announcement,
         crate::Nullable::Null
     ));
-    assert!(
-        !header_of("dijkstra11")
-            .header_body
-            .block_body_contains_leios_cert
-    );
+    assert!(!leios(&plain_header).block_body_contains_leios_cert);
 }
 
 /// `eb_announcement = [eb_hash : hash32, eb_size : uint .size 4]` (`defs.cddl`).
@@ -1366,7 +1587,7 @@ fn an_announced_size_reaches_the_five_byte_uint() {
         let block = block_of(name);
         let header = header_of(name);
 
-        let crate::Nullable::Some(announcement) = &header.header_body.eb_announcement else {
+        let crate::Nullable::Some(announcement) = &leios(&header).eb_announcement else {
             panic!("{name} must carry an endorser block announcement");
         };
         assert_eq!(announcement.eb_size, size, "{name}: the announced size");

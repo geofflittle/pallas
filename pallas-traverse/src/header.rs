@@ -87,7 +87,7 @@ impl<'b> MultiEraHeader<'b> {
             MultiEraHeader::BabbageCompatible(x) => x.header_body.block_number,
             MultiEraHeader::Byron(x) => x.consensus_data.2.first().cloned().unwrap_or_default(),
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => x.header_body.block_number,
+            MultiEraHeader::Dijkstra(x) => x.header_body.block_number(),
         }
     }
 
@@ -104,7 +104,7 @@ impl<'b> MultiEraHeader<'b> {
                 genesis.relative_slot_to_absolute(x.consensus_data.0.epoch, x.consensus_data.0.slot)
             }
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => x.header_body.slot,
+            MultiEraHeader::Dijkstra(x) => x.header_body.slot(),
         }
     }
 
@@ -126,7 +126,7 @@ impl<'b> MultiEraHeader<'b> {
             MultiEraHeader::EpochBoundary(x) => Some(x.prev_block),
             MultiEraHeader::Byron(x) => Some(x.prev_block),
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => x.header_body.prev_hash,
+            MultiEraHeader::Dijkstra(x) => x.header_body.prev_hash(),
         }
     }
 
@@ -137,7 +137,7 @@ impl<'b> MultiEraHeader<'b> {
             MultiEraHeader::EpochBoundary(_) => None,
             MultiEraHeader::Byron(_) => None,
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => Some(x.header_body.vrf_vkey.as_ref()),
+            MultiEraHeader::Dijkstra(x) => Some(x.header_body.vrf_vkey().as_ref()),
         }
     }
 
@@ -148,7 +148,7 @@ impl<'b> MultiEraHeader<'b> {
             MultiEraHeader::EpochBoundary(_) => None,
             MultiEraHeader::Byron(_) => None,
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => Some(x.header_body.issuer_vkey.as_ref()),
+            MultiEraHeader::Dijkstra(x) => Some(x.header_body.issuer_vkey().as_ref()),
         }
     }
 
@@ -174,24 +174,30 @@ impl<'b> MultiEraHeader<'b> {
         }
     }
 
-    /// Returns whether this body carries a Leios certificate, or None before
-    /// Dijkstra, the only era whose header body has the field.
+    /// Returns whether this body carries a Leios certificate, or None for a
+    /// header body without the field.
     pub fn block_body_contains_leios_cert(&self) -> Option<bool> {
         match self {
             #[cfg(feature = "unstable")]
-            MultiEraHeader::Dijkstra(x) => Some(x.header_body.block_body_contains_leios_cert),
+            MultiEraHeader::Dijkstra(x) => match x.header_body.deref() {
+                dijkstra::HeaderBody::Leios(body) => Some(body.block_body_contains_leios_cert),
+                dijkstra::HeaderBody::Praos(_) => None,
+            },
             _ => None,
         }
     }
 
-    /// The endorser block this header announces. `None` both for an era with
-    /// no announcement field and for a Dijkstra header that left it nil.
+    /// The endorser block this header announces. `None` both for a header
+    /// body with no announcement field and for one that left it nil.
     #[cfg(feature = "unstable")]
     pub fn eb_announcement(&self) -> Option<&dijkstra::EbAnnouncement> {
         match self {
-            MultiEraHeader::Dijkstra(x) => match &x.header_body.eb_announcement {
-                pallas_primitives::Nullable::Some(a) => Some(a),
-                _ => None,
+            MultiEraHeader::Dijkstra(x) => match x.header_body.deref() {
+                dijkstra::HeaderBody::Leios(body) => match &body.eb_announcement {
+                    pallas_primitives::Nullable::Some(a) => Some(a),
+                    _ => None,
+                },
+                dijkstra::HeaderBody::Praos(_) => None,
             },
             _ => None,
         }
@@ -277,6 +283,41 @@ mod tests {
         assert_eq!(header.era(), Era::Dijkstra);
         assert!(header.as_dijkstra().is_some());
         assert_eq!(header.block_body_contains_leios_cert(), Some(false));
+        assert!(header.eb_announcement().is_none());
+    }
+
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn a_praos_dijkstra_header_has_no_leios_fields() {
+        let raw = dijkstra_header_bytes();
+        let as_conway = MultiEraHeader::decode(6, None, &raw).unwrap();
+        let ten_fields = as_conway.as_babbage().unwrap();
+        let praos = minicbor::to_vec(ten_fields).unwrap();
+        let header = MultiEraHeader::decode(7, None, &praos).unwrap();
+
+        assert_eq!(header.era(), Era::Dijkstra);
+        assert_eq!(header.number(), 4255);
+        assert_eq!(header.slot(), 86463);
+        assert_eq!(
+            header.hash(),
+            pallas_crypto::hash::Hasher::<256>::hash(&praos)
+        );
+        assert_eq!(
+            header
+                .previous_hash()
+                .map(|hash| hash.to_string())
+                .as_deref(),
+            Some("802112126cc600a6afc5193a0150aafd9f6563bec28207df7e6c20cc62e95f8e")
+        );
+        assert_eq!(
+            header.issuer_vkey(),
+            Some(ten_fields.header_body.issuer_vkey.as_ref())
+        );
+        assert_eq!(
+            header.vrf_vkey(),
+            Some(ten_fields.header_body.vrf_vkey.as_ref())
+        );
+        assert_eq!(header.block_body_contains_leios_cert(), None);
         assert!(header.eb_announcement().is_none());
     }
 
