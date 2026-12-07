@@ -32,7 +32,6 @@ jobs:
       CHECKS_BRANCH: ${{ github.ref_name }}
       PULLS_REPO: txpipe/pallas
       BASES: txpipe/pallas@dijkstra txpipe/pallas@main SundaeSwap-finance/pallas@leios-musashi
-      LIVE_DAYS: 7
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4

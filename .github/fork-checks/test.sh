@@ -24,9 +24,10 @@ run() { if "$@" > "$t/out" 2>&1; then echo pass; else echo fail; fi; }
 # The stand in for gh: heads, check runs, workflow runs and pull requests come from files under $FAKE as the JSON the API returns,
 # filtered by the call's -q through jq, and every call is logged. A failed read prints the API's error body and exits 1, as gh does.
 # A check run's external_id is in ext/<sha>, its status in status/<sha> (completed when absent) and its run id in run/<sha> (9 when absent).
-# An open pull request is a line of pulls: head sha, base branch, head repository, head branch, number and author, tab separated.
+# An open pull request into <owner/repo> is a line of pulls/<owner/repo>: head sha, base branch, head repository, head branch, number and author,
+# tab separated, and the read of a repository named in pulls-fails fails.
 export FAKE="$t/fake"
-mkdir -p "$FAKE/bin" "$FAKE/heads" "$FAKE/ext" "$FAKE/status" "$FAKE/run" "$FAKE/runs"
+mkdir -p "$FAKE/bin" "$FAKE/heads" "$FAKE/ext" "$FAKE/status" "$FAKE/run" "$FAKE/runs" "$FAKE/pulls/up" "$FAKE/pulls/fork"
 cat > "$FAKE/bin/gh" <<'GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE/calls"
@@ -60,9 +61,11 @@ body() {
       [ -f "$f" ] || return 1
       jq -n --arg status "$(cat "$f")" '{status: $status}' ;;
     repos/*/pulls*)
-      [ -f "$FAKE/pulls-fails" ] && return 1
+      r=${path#repos/}; r=${r%%/pulls*}
+      grep -qxF -- "$r" "$FAKE/pulls-fails" 2>/dev/null && return 1
+      [ -f "$FAKE/pulls/$r" ] || { echo '[]'; return; }
       jq -R 'split("\t") | {head: {sha: .[0], repo: {full_name: .[2]}, ref: .[3]}, base: {ref: .[1]},
-        number: (.[4] | tonumber), user: {login: .[5]}}' "$FAKE/pulls" | jq -s . ;;
+        number: (.[4] | tonumber), user: {login: .[5]}}' "$FAKE/pulls/$r" | jq -s . ;;
     *) return 1 ;;
   esac
 }
@@ -226,19 +229,29 @@ unit unit/one origin/dev 60
 unit unit/next origin/next 60
 unit unit/pulled origin/dev 60
 unit unit/old origin/dev $((30 * 86400))
+unit unit/unpulled origin/dev 60
 f branch -q unit/merged origin/dev
 f checkout -q --orphan checks
 f commit -q -m checks
-for b in checks unit/one unit/next unit/pulled unit/old unit/merged; do f push -q "$server/fork/pallas.git" "$b:refs/heads/$b"; done
+for b in checks unit/one unit/next unit/pulled unit/old unit/unpulled unit/merged; do f push -q "$server/fork/pallas.git" "$b:refs/heads/$b"; done
 C=$(f rev-parse checks) U=$(f rev-parse unit/one) N=$(f rev-parse unit/next) PU=$(f rev-parse unit/pulled) O=$(f rev-parse unit/old)
+UP=$(f rev-parse unit/unpulled)
 DEV=$(u rev-parse dev) NEXT=$(u rev-parse next)
 P1=6666666666666666666666666666666666666666 P2=7777777777777777777777777777777777777777
 head_of fork/pallas checks "$C"
 head_of up/pallas dev "$DEV"
 head_of up/pallas next "$NEXT"
-printf '%s\tnext\tfork/pallas\tunit/pulled\t12\tfork\n%s\tdev\tother/pallas\twork\t13\tfork\n%s\tdev\tother/pallas\twork\t14\tother\n' \
-  "$PU" "$P1" "$P2" > "$FAKE/pulls"
-export PULLS_REPO=up/pallas BASES="up/pallas@dev up/pallas@next" LIVE_DAYS=7 GIT_SERVER="$server"
+export PULLS_REPO=up/pallas BASES="up/pallas@dev up/pallas@next" GIT_SERVER="$server"
+reset_calls
+check schedule-no-pulls "$(run bash "$here/schedule.sh")" pass "$t/out" "VERDICT schedule: DISPATCHED 0 CURRENT 0 UNRESOLVED 0"
+called "workflow run" && check schedule-no-pulls-call fail pass "$t/out" "no dispatch" || check schedule-no-pulls-call pass pass "$t/out" "DISPATCHED 0"
+# Pull 13 comes from another repository and pull 14 from another author. The pull into fork/pallas from other/pallas
+# names a head branch that fork/pallas also holds, and unit/unpulled has no pull of its own.
+printf '%s\tnext\tfork/pallas\tunit/pulled\t12\tfork\n%s\tdev\tother/pallas\twork\t13\tfork\n%s\tdev\tfork/pallas\twork\t14\tother\n' \
+  "$PU" "$P1" "$P2" > "$FAKE/pulls/up/pallas"
+printf '%s\tchecks\tfork/pallas\t%s\t%s\tfork\n' "$U" unit/one 3 "$N" unit/next 4 "$O" unit/old 5 "$DEV" unit/merged 6 "$PU" unit/pulled 7 \
+  > "$FAKE/pulls/fork/pallas"
+printf '%s\tchecks\tother/pallas\tunit/unpulled\t8\tother\n' "$P1" >> "$FAKE/pulls/fork/pallas"
 reset_calls
 check schedule-none "$(run bash "$here/schedule.sh")" pass "$t/out" "VERDICT schedule: DISPATCHED 4 CURRENT 0 UNRESOLVED 0"
 called "workflow run fork-checks.yml -R fork/pallas --ref checks -f sha=$U -f base=up/pallas@dev" \
@@ -247,20 +260,20 @@ called "-f sha=$N -f base=up/pallas@next" \
   && check schedule-nearest-base-call pass pass "$t/out" "DISPATCH branch unit/next $N" || check schedule-nearest-base-call fail pass "$t/out" "the next dispatch of unit/next"
 called "-f sha=$PU -f base=up/pallas@next" && ! called "-f sha=$PU -f base=up/pallas@dev" \
   && check schedule-pull-base-call pass pass "$t/out" "DISPATCH pull 12 $PU" || check schedule-pull-base-call fail pass "$t/out" "one dispatch of unit/pulled, on next"
-called "-f sha=$P1 -f base=up/pallas@dev" \
-  && check schedule-pull-call pass pass "$t/out" "DISPATCH pull 13 $P1" || check schedule-pull-call fail pass "$t/out" "the dispatch of pull 13"
+called "-f sha=$P1" && check schedule-other-repo-call fail pass "$t/out" "no dispatch of pull 13" || check schedule-other-repo-call pass pass "$t/out" "DISPATCHED 4"
 called "-f sha=$P2" && check schedule-other-author-call fail pass "$t/out" "no dispatch of pull 14" || check schedule-other-author-call pass pass "$t/out" "DISPATCHED 4"
-called "-f sha=$O" && check schedule-old-call fail pass "$t/out" "no dispatch of unit/old" || check schedule-old-call pass pass "$t/out" "OLD 1"
+called "-f sha=$O -f base=up/pallas@dev" \
+  && check schedule-old-call pass pass "$t/out" "DISPATCH branch unit/old $O" || check schedule-old-call fail pass "$t/out" "the dev dispatch of unit/old"
+called "-f sha=$UP" && check schedule-unpulled-call fail pass "$t/out" "no dispatch of unit/unpulled" \
+  || check schedule-unpulled-call pass pass "$t/out" "UNPULLED 1 branches of fork/pallas with no open pull request from it"
 called "-f sha=$DEV" && check schedule-contained-call fail pass "$t/out" "no dispatch of unit/merged" \
   || check schedule-contained-call pass pass "$t/out" "CONTAINED branch unit/merged in up/pallas@dev"
 called "-f sha=$C" && check schedule-checks-branch-call fail pass "$t/out" "no dispatch of the checks branch" \
   || check schedule-checks-branch-call pass pass "$t/out" "LIVE checks=$C"
-reset_calls
-check schedule-live-days "$(LIVE_DAYS=60 run bash "$here/schedule.sh")" pass "$t/out" "DISPATCH branch unit/old $O on up/pallas@dev"
 echo "checks=$C base=$DEV base_ref=up/pallas@dev" > "$FAKE/ext/$U"
 echo "checks=$C base=$NEXT base_ref=up/pallas@next" > "$FAKE/ext/$N"
 echo "checks=$C base=$NEXT base_ref=up/pallas@next" > "$FAKE/ext/$PU"
-echo "checks=$C base=$DEV base_ref=up/pallas@dev" > "$FAKE/ext/$P1"
+echo "checks=$C base=$DEV base_ref=up/pallas@dev" > "$FAKE/ext/$O"
 reset_calls
 check schedule-current "$(run bash "$here/schedule.sh")" pass "$t/out" "VERDICT schedule: DISPATCHED 0 CURRENT 4 UNRESOLVED 0"
 called "workflow run" && check schedule-current-call fail pass "$t/out" "no dispatch" || check schedule-current-call pass pass "$t/out" "CURRENT"
@@ -295,9 +308,13 @@ echo "checks=1111111111111111111111111111111111111111 base=$DEV base_ref=up/pall
 check schedule-dispatch-fails "$(run bash "$here/schedule.sh")" fail "$t/out" "UNRESOLVED dispatch of $U"
 rm "$FAKE/dispatch-fails"
 reset_calls
-touch "$FAKE/pulls-fails"
+echo up/pallas > "$FAKE/pulls-fails"
 check schedule-pulls-unread "$(run bash "$here/schedule.sh")" fail "$t/out" "VERDICT schedule: UNRESOLVED open pull requests of fork in up/pallas"
 called "workflow run" && check schedule-pulls-unread-call fail pass "$t/out" "no dispatch" || check schedule-pulls-unread-call pass pass "$t/out" "UNRESOLVED"
+echo fork/pallas > "$FAKE/pulls-fails"
+reset_calls
+check schedule-fork-pulls-unread "$(run bash "$here/schedule.sh")" fail "$t/out" "VERDICT schedule: UNRESOLVED open pull requests into fork/pallas"
+called "workflow run" && check schedule-fork-pulls-unread-call fail pass "$t/out" "no dispatch" || check schedule-fork-pulls-unread-call pass pass "$t/out" "UNRESOLVED"
 rm "$FAKE/pulls-fails"
 check schedule-branches-unread "$(GIT_SERVER="$t/absent" run bash "$here/schedule.sh")" fail "$t/out" "VERDICT schedule: UNRESOLVED branches of fork/pallas"
 check schedule-base-unread "$(BASES="up/pallas@dev up/pallas@gone" run bash "$here/schedule.sh")" fail "$t/out" "VERDICT schedule: UNRESOLVED base up/pallas@gone"

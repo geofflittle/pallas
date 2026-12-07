@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Dispatches the fork checks at each live head whose latest ci-passed does not name the live checks commit and the live base.
-# Usage: VERDICT_REPO=<owner/repo> CHECKS_BRANCH=<branch> PULLS_REPO=<owner/repo> BASES="<owner/repo@branch> ..." LIVE_DAYS=<days> bash schedule.sh
-# The live heads are the open pull requests into PULLS_REPO by the owner of VERDICT_REPO, each judged against its own base,
-# and every other branch of VERDICT_REPO but CHECKS_BRANCH whose head commit is under LIVE_DAYS days old and holds commits not on its base.
+# Usage: VERDICT_REPO=<owner/repo> CHECKS_BRANCH=<branch> PULLS_REPO=<owner/repo> BASES="<owner/repo@branch> ..." bash schedule.sh
+# The live heads are the open pull requests into PULLS_REPO by the owner of VERDICT_REPO from a branch of VERDICT_REPO, each judged against its own base,
+# and every other branch of VERDICT_REPO but CHECKS_BRANCH that an open pull request into VERDICT_REPO comes from and that holds commits not on its base.
 # A branch's base is the one of BASES its head is fewest commits ahead of, then fewest behind, then first listed.
 # GIT_SERVER is the URL the repositories are fetched from, https://github.com when unset.
 set -uo pipefail
@@ -10,7 +10,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$here/lib.sh"
 repo=${VERDICT_REPO:?VERDICT_REPO}; branch=${CHECKS_BRANCH:?CHECKS_BRANCH}
-pulls_repo=${PULLS_REPO:?PULLS_REPO}; bases=${BASES:?BASES}; days=${LIVE_DAYS:?LIVE_DAYS}
+pulls_repo=${PULLS_REPO:?PULLS_REPO}; bases=${BASES:?BASES}
 server=${GIT_SERVER:-https://github.com}
 author=${repo%%/*}
 checks=$(live_head "$repo" "$branch")
@@ -53,8 +53,11 @@ judge() {
 }
 
 pulls=$(gh api --paginate "repos/$pulls_repo/pulls?state=open&per_page=100" \
-  -q ".[] | select(.user.login == \"$author\") | [.head.sha, .base.ref, (.head.repo.full_name // \"\"), .head.ref, .number] | @tsv" 2>/dev/null) \
+  -q ".[] | select(.user.login == \"$author\" and .head.repo.full_name == \"$repo\") | [.head.sha, .base.ref, .head.ref, .number] | @tsv" 2>/dev/null) \
   || { echo "VERDICT schedule: UNRESOLVED open pull requests of $author in $pulls_repo"; exit 1; }
+own=$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" -q ".[] | select(.head.repo.full_name == \"$repo\") | .head.ref" 2>/dev/null) \
+  || { echo "VERDICT schedule: UNRESOLVED open pull requests into $repo"; exit 1; }
+own=" ${own//$'\n'/ } "
 
 # The commits of every branch and every base, without trees or blobs, in a scratch repository.
 work=$(mktemp -d)
@@ -70,17 +73,17 @@ for b in $bases; do
 done
 
 pulled=" "
-while IFS=$'\t' read -r sha ref head_repo head_ref number; do
+while IFS=$'\t' read -r sha ref head_ref number; do
   [ -n "$sha" ] || continue
   judge "$sha" "$pulls_repo@$ref" "pull $number"
-  [ "$head_repo" = "$repo" ] && pulled="$pulled$head_ref "
+  pulled="$pulled$head_ref "
 done <<<"$pulls"
 
-now=$(date +%s) old=0
-while read -r name sha when; do
+unpulled=0
+while read -r name sha; do
   [ "$name" = "$branch" ] && continue
   case $pulled in *" $name "*) continue ;; esac
-  if [ $((now - when)) -ge $((days * 86400)) ]; then old=$((old + 1)); continue; fi
+  case $own in *" $name "*) ;; *) unpulled=$((unpulled + 1)); continue ;; esac
   best="" best_ahead=0 best_behind=0 i=0
   for b in $bases; do
     ahead=$(git -C "$work" rev-list --count "refs/bases/$i..$sha") && behind=$(git -C "$work" rev-list --count "$sha..refs/bases/$i") \
@@ -92,7 +95,7 @@ while read -r name sha when; do
   done
   if [ "$best_ahead" -eq 0 ]; then echo "CONTAINED branch $name in $best"; continue; fi
   judge "$sha" "$best" "branch $name"
-done < <(git -C "$work" for-each-ref --format='%(refname:lstrip=2) %(objectname) %(committerdate:unix)' refs/heads)
-echo "OLD $old branches with a head commit $days or more days old"
+done < <(git -C "$work" for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/heads)
+echo "UNPULLED $unpulled branches of $repo with no open pull request from it"
 echo "VERDICT schedule: DISPATCHED $dispatched CURRENT $current UNRESOLVED $unresolved"
 [ "$unresolved" -eq 0 ]
