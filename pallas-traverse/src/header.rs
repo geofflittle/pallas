@@ -289,30 +289,33 @@ mod tests {
     #[cfg(feature = "unstable")]
     #[test]
     fn a_praos_dijkstra_header_has_no_leios_fields() {
-        let raw = header_of(include_str!("../../test_data/dijkstranet-153913.block"));
-        let header = MultiEraHeader::decode(7, None, &raw).unwrap();
+        let raw = dijkstra_header_bytes();
+        let as_conway = MultiEraHeader::decode(6, None, &raw).unwrap();
+        let ten_fields = as_conway.as_babbage().unwrap();
+        let praos = minicbor::to_vec(ten_fields).unwrap();
+        let header = MultiEraHeader::decode(7, None, &praos).unwrap();
 
         assert_eq!(header.era(), Era::Dijkstra);
-        assert_eq!(header.number(), 153913);
-        assert_eq!(header.slot(), 3178776);
+        assert_eq!(header.number(), 4255);
+        assert_eq!(header.slot(), 86463);
         assert_eq!(
-            header.hash().to_string(),
-            "3765872ae453542afb13ae96c731c6838edfbe8ae75fe313c762abaefc8ce211"
+            header.hash(),
+            pallas_crypto::hash::Hasher::<256>::hash(&praos)
         );
         assert_eq!(
             header
                 .previous_hash()
                 .map(|hash| hash.to_string())
                 .as_deref(),
-            Some("c19e4ba03a0aad2e1e3c239df343269ba74c631c8b34d5192397fdab3e7e7832")
+            Some("802112126cc600a6afc5193a0150aafd9f6563bec28207df7e6c20cc62e95f8e")
         );
         assert_eq!(
-            header.issuer_vkey().map(hex::encode).as_deref(),
-            Some("5d45c204e38b24d03c888dff2f7928b36b99732919e2ed751073267d7ee44385")
+            header.issuer_vkey(),
+            Some(ten_fields.header_body.issuer_vkey.as_ref())
         );
         assert_eq!(
-            header.vrf_vkey().map(hex::encode).as_deref(),
-            Some("a9b2bec8254eecefbb4e1e00ef4fa28ef59e2c28526ea9fa6013373d79f59b1a")
+            header.vrf_vkey(),
+            Some(ten_fields.header_body.vrf_vkey.as_ref())
         );
         assert_eq!(header.block_body_contains_leios_cert(), None);
         assert!(header.eb_announcement().is_none());

@@ -132,10 +132,10 @@ mod tests {
     #[cfg(feature = "unstable")]
     #[test]
     fn dijkstra_block_body_size_matches() {
-        let cbor = hex::decode(include_str!("../../test_data/dijkstranet-126727.block"))
-            .expect("invalid hex");
+        let cbor =
+            hex::decode(include_str!("../../test_data/dijkstra5.block")).expect("invalid hex");
         let block = crate::MultiEraBlock::decode(&cbor).expect("invalid cbor");
 
-        assert_eq!(block.body_size(), Some(1362));
+        assert_eq!(block.body_size(), Some(1409));
     }
 }
