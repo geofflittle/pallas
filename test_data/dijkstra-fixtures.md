@@ -37,6 +37,12 @@ with the block's CRC32 and the header's offset and size.
 | dijkstra14.block | 00574/21 | 620349 | 28687 | `9b481f4b4fa46de9a1bde085570b5fc9d90f161f99bde7f63bfe4ed20dbc37bf` | 1734 | 8 | 1 | a transaction body writing its certificate set as a bare array rather than under tag 258 |
 | dijkstra15.block | 00344/11 | 371916 | 17406 | `0db84efa0259153a240cecacd0f9e52f942d40f96b132ebd0d5b3526e19b3a7b` | 964 | 8 | 0 | an announced endorser block size of 71103, which needs the five byte uint |
 
+These hashes are the ones this chain's node gives, over the whole header CBOR.
+`MultiEraHeader::hash()` hashes a Dijkstra header with a twelve field body over
+the bytes of the body followed by the bytes of the signature, as the node of
+the Musashi headers below does, so for `dijkstra1.block` to `dijkstra15.block`
+it gives other values.
+
 The `tag` column is the block wrapper tag. A Dijkstra header arriving on its
 own over chainsync carries envelope tag 7 rather than the wrapper tag 8, and
 that number was observed on a node rather than read from any file here.
@@ -141,6 +147,25 @@ form, written as lowercase hex with no trailing newline.
 The script at key 8 is `450101002499` in both. The spans, witness keys and
 hashes were read with Python's `cbor2` and `hashlib` rather than with pallas.
 
+## Transaction rejections
+
+One file is a node's answer to a rejected submission, the `MsgRejectTx` message
+of node-to-client local tx submission exactly as it came out of the node, as
+lowercase hex with no trailing newline. It was captured on Musashi (network
+magic 164) on 2026-11-10 at 15:05:56 UTC, from a `cardano-node` 11.2.0.164 built
+from IntersectMBO/cardano-node `leios-prototype` at `7b8ca5a17` (cardano-ledger
+`9df9f98cc`), with a `socat -x -v` proxy between a client and the node socket.
+The client submitted the transaction tagged with era 6; the node answered for
+era 7. That is the hard fork combinator at work: a transaction from another era
+is re-encoded and decoded again as one of the ledger's current era, then
+validated by that era's ledger, so the failures are Dijkstra's
+(ouroboros-consensus `matchTx` in `Ouroboros/Consensus/HardFork/Combinator/InjectTxs.hs`,
+commit `87f0fd0a3`).
+
+| file | transaction | bytes | what it carries |
+| --- | --- | --- | --- |
+| `dijkstra-all-inputs-spent.reject` | `57afe39aa7272904411200f61189f1ac5a066f1cc7ccae5b847af592f6a87813` | 8 | `[2, [[7, [[3]]]]]`: `MsgRejectTx` for era 7 with a single `AllInputsAreSpent` mempool failure, every input of the transaction being already spent |
+
 ## Fixtures built rather than cut
 
 Four files here are hand built CBOR, for shapes no block on this chain
@@ -158,3 +183,112 @@ the builder cannot drift apart.
 The two proposal files are read by `pallas-primitives` and by
 `pallas-traverse`, and the two transaction files by `pallas-utxorpc`, so one
 set of bytes serves every crate that needs the shape.
+
+## Dijkstranet blocks
+
+Blocks from Dijkstranet, as lowercase hex of the block as block fetch served
+it, wrapper and all, no trailing newline. Each header body has the ten field
+Praos form.
+
+| | |
+| --- | --- |
+| network | Dijkstranet, network magic 6 |
+| node release | cardano-node 11.2.1, ouroboros-consensus 5.4.0.0 |
+| ledger commit | `95b369053fd32422695a81fb7d5289d6dd35eee2` |
+| peer | `dijkstra-node.play.dev.cardano.org:3001` |
+
+| file | slot | block | hash | bytes | tag | txs | why |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dijkstranet-153913.block | 3178776 | 153913 | `3765872ae453542afb13ae96c731c6838edfbe8ae75fe313c762abaefc8ce211` | 1064 | 8 | 1 | body keys 0, 1, 2 |
+| dijkstranet-83548.block | 1678252 | 83548 | `330f81d235c2a5ea7d2a681f8b0b015bac8e1b1779906725f2939769cd365dd2` | 1875 | 8 | 1 | body keys 0, 1, 2, 4 |
+| dijkstranet-68330.block | 1369463 | 68330 | `b4ec9af31fcd284f3af54c18020ba8227bd81c0cbf36badc248d539a57b76d32` | 1210 | 8 | 1 | body keys 0 to 4 |
+| dijkstranet-101801.block | 2059298 | 101801 | `18d6c6cacb5d6d482926b13045e6b9ebf7a1fc7399a69c9583e733c7e3105146` | 1703 | 8 | 1 | body keys 0 to 3, 18, 23, protocol version 12.69 |
+| dijkstranet-101821.block | 2059668 | 101821 | `4c77c2ffa373c77e4e9330e86b1e0d3d76de2137b8ed35d5952740c01d0a84e1` | 1828 | 8 | 1 | body keys 0 to 5, 18, 23 |
+| dijkstranet-66086.block | 1323424 | 66086 | `3ca025672aea5bbb68cc38eedb4c55a640c0e723b3c9eaf927bcd911b50fefd7` | 1109 | 8 | 1 | body keys 0 to 3, 25 |
+| dijkstranet-66639.block | 1335119 | 66639 | `c3e155c67cd0bb2830e24818d5f4caa1e0385706d7f2eeccea6dccede162a6b6` | 1107 | 8 | 1 | body keys 0 to 3 |
+| dijkstranet-67128.block | 1344216 | 67128 | `998efaf41f50d590f398192e6743e087acd644c5f26dca294a09bc6ae7836766` | 1275 | 8 | 1 | body keys 0 to 3, 5 |
+| dijkstranet-100887.block | 2042594 | 100887 | `0a4cee04726609c227aa3eecca86262b002229d332d7ae1238ac0cad3b8ddd63` | 1253 | 8 | 1 | body keys 0, 1, 2, 23 |
+| dijkstranet-100930.block | 2043430 | 100930 | `71048c26f77c44dd7edc5344364ee75fbab6cce3c4481646e9f5ae36d085d532` | 1103 | 8 | 1 | body keys 0, 1, 2, 25 |
+| dijkstranet-100933.block | 2043462 | 100933 | `fb19d3b8563c307b4d9e9721f481434b7e0590a240cc0d2696953a968adc33ba` | 1204 | 8 | 1 | body keys 0, 1, 2, 5 |
+| dijkstranet-101244.block | 2049504 | 101244 | `6cdc9f838a7b666a49ee2d7a775afe93a081ae0578577714f7fc6fee28bbf474` | 1213 | 8 | 1 | body keys 0, 1, 2, 9 |
+| dijkstranet-101807.block | 2059395 | 101807 | `e34b2cffd4d15d8582fc2924fcc8369918da19d4c730b169ae79a0c45e91831a` | 1792 | 8 | 1 | body keys 0 to 4, 18, 23 |
+| dijkstranet-101810.block | 2059493 | 101810 | `be5e06fe75dae3392e6a9c1d25cda513b1b91ea4241e4486f6171f7df7ad7074` | 1687 | 8 | 1 | body keys 0 to 3, 18, 23, 25 |
+| dijkstranet-101816.block | 2059595 | 101816 | `d7c8f5fab5bd38c16f36e704901795c93bf4bf34e6fedf1a7b5870e2c98cf68f` | 1787 | 8 | 1 | body keys 0 to 3, 5, 18, 23 |
+| dijkstranet-104912.block | 2121890 | 104912 | `0a6c6ddcc753782a7a1ee49e21fb744a86f6b552a662043ad06241dd76681634` | 2716 | 8 | 1 | body keys 0, 1, 2, 7, 9, auxiliary data |
+| dijkstranet-105251.block | 2129615 | 105251 | `fcaedf7e2c6950a54a8d4a3857ec018414c37f8870c9d5ebc8c2522c7e0a369f` | 1533 | 8 | 1 | body keys 0, 1, 2, 23, sub transaction keys 0, 1, 14 |
+| dijkstranet-108317.block | 2193044 | 108317 | `a446ce788b8af3428cf4d2f23f3461a21c65bcb8780cc467fae56a385fd5eeb5` | 1565 | 8 | 1 | body keys 0, 1, 2, 14, 23, sub transaction key 24 |
+| dijkstranet-126727.block | 2562121 | 126727 | `6f89073e92c8703ebc7267660172ffe5c9399f53bd0b81ac6174f1a7cbce9a6d` | 2222 | 8 | 2 | two transactions |
+
+Each hash is blake2b-256 of the header CBOR, and each transaction id the test
+expects is blake2b-256 of the transaction body bytes, both read with a Python
+CBOR reader rather than pallas.
+
+### Header readings
+
+`dijkstranet-header-readings.txt` holds the node's reading of each header
+above, one line per block, its first line naming the columns. Each column
+after the name is the CBOR, as lowercase hex, of one field the Praos header
+reader of the Haskell ledger gives, with the VRF certificate and the
+operational certificate taken apart into their fields. The last two columns
+are the body signature and the header hash.
+
+| | |
+| --- | --- |
+| reader | `Cardano.Protocol.Praos.BlockHeader` at the highest protocol version of the Dijkstra era |
+| ledger commit | `9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c` |
+| producer | the reference writer image tagged `9f6e81dedfed-9df9f98cce86-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:6ce2dba0e3076305bfb3e88c7123fda5b1196f73458651a91ad9578f1358ca18` |
+
+The writer does not build at the chain's ledger commit `95b36905`, so the
+readings come from the later commit above.
+
+The `leader_value` and `nonce_value` columns are the ledger's
+`vrfLeaderValue` and `vrfNonceValue` of the VRF output. They come from the
+reference writer image tagged `cb14cb3d3733-9df9f98cce86-4c90ae79ad05`
+(image digest
+`sha256:f0f02662da5e2466e94b059bb220263a3a91b1ae0948ffac919d63d1509f7c85`),
+at the same ledger commit, whose other columns equal byte for byte the ones
+the image above wrote.
+
+## Musashi headers
+
+Headers from the Musashi chain of the w49 respin, whose node hashes a Leios
+form header over the bytes of its body followed by the bytes of its
+signature. Each file is lowercase hex of the header CBOR, no trailing
+newline, cut from the block at the chunk, offset and length below in the
+relay's ImmutableDB snapshot. Each header body has the twelve field Leios
+form, and the four headers hold each pairing of the Leios certificate flag
+and the endorser block announcement.
+
+| | |
+| --- | --- |
+| network | Musashi, w49 respin |
+| source | `https://leios2-rel-b-1.play.dev.cardano.org/leios.tar.zst`, last modified 2026-12-07 15:00:58 GMT |
+| snapshot sha256 | `14217841a1174b45e88843e87495e238545332a41d0f8cf63ea4d592e4ebac76` |
+
+| file | slot | block | chunk | offset | block bytes | header bytes | hash | why |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| musashi-9727.header | 194421 | 9727 | 00180 | 0 | 862 | 855 | `70632ec964aec93cbb5dc3bf117d55653271b026fab4aaa9546b938cf1d679de` | neither a certificate nor an announcement |
+| musashi-11726.header | 241406 | 11726 | 00223 | 272754 | 899 | 892 | `f44a6322824ace73cf32a5d41a9bee626fe411a72281fb45c24f6c02500ebcb8` | an announcement without a certificate |
+| musashi-12504.header | 259272 | 12504 | 00240 | 178744 | 964 | 893 | `7cf9ed50010f3de587102db638074267c7a7f74a2d07a8d590e7fdf46a739669` | a Leios certificate and an announcement |
+| musashi-13449.header | 281136 | 13449 | 00260 | 902648 | 928 | 856 | `896c99d299ca0cc0127140bac646fb58cb23539aee3ecef9bba94674590db0e3` | a Leios certificate without an announcement |
+
+Each hash is the node's reading below, and the previous hash of the next
+block in the snapshot equals it.
+
+### Header readings
+
+`musashi-header-readings.txt` holds the node's reading of each header above
+in the columns of the Dijkstranet readings, with `leios_cert` and `eb` after
+`version`. `leios_cert` is the CBOR of the certificate flag, and `eb` is the
+CBOR of the endorser block announcement, or CBOR null when the header
+announces none. The reader is `Cardano.Protocol.Leios.BlockHeader`.
+
+| | |
+| --- | --- |
+| ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
+| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+
+The Praos form readings the same image gives for the Dijkstranet blocks
+equal byte for byte the ones in `dijkstranet-header-readings.txt`.

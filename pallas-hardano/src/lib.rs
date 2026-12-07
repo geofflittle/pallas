@@ -25,8 +25,20 @@
 //!   secondary index files. Top-level entry points:
 //!   [`storage::immutable::read_blocks`],
 //!   [`storage::immutable::read_blocks_from_point`],
-//!   [`storage::immutable::get_tip`].
+//!   [`storage::immutable::get_tip`]. These leave out the highest chunk,
+//!   which a running node may still be writing. Their `_with` forms take a
+//!   [`storage::immutable::DirKind`]: pass `Certified` for a directory whose
+//!   every chunk is complete, such as a verified Mithril download without
+//!   its ancillary files, to read the highest chunk too (read one with them
+//!   as `Live`). That mode does not check for a truncated chunk.
 //! - [`display`] — pretty-printing helpers for the structures above.
+//!
+//! # Feature flags
+//!
+//! - `unstable` — exposes APIs that are not yet considered stable and may
+//!   change between minor releases. The Dijkstra era (its tx rejections in
+//!   [`display`]) is behind this flag. Enable it whenever
+//!   `pallas-network/unstable` is on, or this crate does not compile.
 //!
 //! # Usage as part of `pallas`
 //!

@@ -128,6 +128,9 @@ impl<I: Interface<AnyMessage>> MyNode<I> {
                 tracing::info!(%pid, "intersection found");
                 self.network.execute(InitiatorCommand::ContinueSync(pid));
             }
+            InitiatorEvent::IntersectNotFound(pid, _) => {
+                tracing::warn!(%pid, "intersection not found");
+            }
             InitiatorEvent::BlockHeaderReceived(pid, x, _) => {
                 tracing::info!(tag = x.variant, %pid, "header received");
                 self.on_header_received(pid, x);
@@ -149,6 +152,9 @@ impl<I: Interface<AnyMessage>> MyNode<I> {
             InitiatorEvent::EbFetched(pid, _, _) => {
                 tracing::info!(%pid, "leios fetch received");
             }
+            // `InitiatorEvent` is non exhaustive under the pallas-network2 unstable feature.
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
 
         self.enqueue_next_cmds();
