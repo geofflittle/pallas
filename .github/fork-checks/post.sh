@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Posts the ci-passed check run of a fork checks run at the judged commit in the verdict repository.
 # Usage: bash post.sh start, then bash post.sh finish, with the environment below.
-# Both read VERDICT_REPO, SHA, BASE (owner/repo@branch), CHECKS (the commit the checks ran from) and DETAILS_URL.
-# start prints base=, posting= and check-run= lines for GITHUB_OUTPUT, and posts in_progress only when CHECKS is the live main.
-# finish also reads BASE_SHA, POSTING, CHECK_RUN and CONCLUSION, rereads main and the base, and posts only when neither moved.
+# Both read VERDICT_REPO, CHECKS_BRANCH, SHA, BASE (owner/repo@branch), CHECKS (the commit the checks ran from) and DETAILS_URL.
+# start prints base=, posting= and check-run= lines for GITHUB_OUTPUT, and posts in_progress only when CHECKS is the live head of CHECKS_BRANCH.
+# finish also reads BASE_SHA, POSTING, CHECK_RUN and CONCLUSION, rereads the checks branch and the base, and posts only when neither moved.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$here/lib.sh"
-repo=${VERDICT_REPO:?VERDICT_REPO}
+repo=${VERDICT_REPO:?VERDICT_REPO}; branch=${CHECKS_BRANCH:?CHECKS_BRANCH}
 sha=${SHA:?SHA}; base=${BASE:?BASE}; checks=${CHECKS:?CHECKS}; url=${DETAILS_URL:?DETAILS_URL}
 log() { echo "$*" >&2; }
 
@@ -19,12 +19,12 @@ fi
 
 case ${1:-} in
   start)
-    main=$(live_head "$repo" main)
+    live=$(live_head "$repo" "$branch")
     base_sha=$(live_head "${base%@*}" "${base#*@}")
-    log "LIVE main=${main:-unresolved} base=${base_sha:-unresolved}"
+    log "LIVE $branch=${live:-unresolved} base=${base_sha:-unresolved}"
     echo "base=$base_sha"
-    if [ -z "$main" ] || [ "$main" != "$checks" ]; then
-      log "VERDICT post: NONE the checks commit $checks is not the live main ${main:-unresolved}"
+    if [ -z "$live" ] || [ "$live" != "$checks" ]; then
+      log "VERDICT post: NONE the checks commit $checks is not the live head ${live:-unresolved} of the checks branch $branch"
       echo "posting=false"; echo "check-run="
       exit 0
     fi
@@ -48,14 +48,14 @@ case ${1:-} in
     base_sha=${BASE_SHA:-}; posting=${POSTING:-false}; id=${CHECK_RUN:-}; conclusion=${CONCLUSION:-failure}
     [ "$conclusion" = success ] || conclusion=failure
     if [ "$posting" != true ]; then
-      log "VERDICT post: NONE conclusion $conclusion, the run did not start from the live main"
+      log "VERDICT post: NONE conclusion $conclusion, the run did not start from the live head of the checks branch $branch"
       [ "$conclusion" = success ]; exit $?
     fi
-    main=$(live_head "$repo" main)
+    live=$(live_head "$repo" "$branch")
     now=$(live_head "${base%@*}" "${base#*@}")
-    log "LIVE main=${main:-unresolved} base=${now:-unresolved}"
-    if [ -z "$main" ] || [ "$main" != "$checks" ]; then
-      log "VERDICT post: WITHHELD main moved from $checks to ${main:-unresolved}"; exit 1
+    log "LIVE $branch=${live:-unresolved} base=${now:-unresolved}"
+    if [ -z "$live" ] || [ "$live" != "$checks" ]; then
+      log "VERDICT post: WITHHELD the checks branch $branch moved from $checks to ${live:-unresolved}"; exit 1
     fi
     if [ -z "$base_sha" ] || [ -z "$now" ] || [ "$now" != "$base_sha" ]; then
       log "VERDICT post: WITHHELD the base $base moved from ${base_sha:-unresolved} to ${now:-unresolved}"; exit 1

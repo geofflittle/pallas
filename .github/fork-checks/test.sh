@@ -144,8 +144,9 @@ unset WORKFLOW JOB
 
 # post.sh
 C=cccccccccccccccccccccccccccccccccccccccc B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb S=5555555555555555555555555555555555555555
-export VERDICT_REPO=fork/pallas SHA=$S BASE=up/pallas@dev CHECKS=$C DETAILS_URL=https://example.invalid/run
-head_of fork/pallas main $C
+export VERDICT_REPO=fork/pallas CHECKS_BRANCH=checks SHA=$S BASE=up/pallas@dev CHECKS=$C DETAILS_URL=https://example.invalid/run
+head_of fork/pallas main 3333333333333333333333333333333333333333
+head_of fork/pallas checks $C
 head_of up/pallas dev $B
 reset_calls
 check post-start "$(run bash "$here/post.sh" start)" pass "$t/out" "check-run=101"
@@ -153,10 +154,10 @@ called "status=in_progress" && called "external_id=checks=$C base=$B base_ref=up
   && called "Run https://example.invalid/run" \
   && check post-start-call pass pass "$t/out" "posting=true" || check post-start-call fail pass "$t/out" "the in_progress call"
 reset_calls
-head_of fork/pallas main 1111111111111111111111111111111111111111
-check post-start-not-main "$(run bash "$here/post.sh" start)" pass "$t/out" "posting=false"
-called "-X POST" && check post-start-not-main-call fail pass "$t/out" "no POST call" || check post-start-not-main-call pass pass "$t/out" "posting=false"
-head_of fork/pallas main $C
+head_of fork/pallas checks 1111111111111111111111111111111111111111
+check post-start-not-checks-head "$(run bash "$here/post.sh" start)" pass "$t/out" "posting=false"
+called "-X POST" && check post-start-not-checks-head-call fail pass "$t/out" "no POST call" || check post-start-not-checks-head-call pass pass "$t/out" "posting=false"
+head_of fork/pallas checks $C
 head_of up/pallas dev ""
 reset_calls
 check post-start-base-unresolved "$(run bash "$here/post.sh" start)" fail "$t/out" "VERDICT post: FAILURE the base up/pallas@dev did not resolve"
@@ -178,11 +179,11 @@ reset_calls
 check post-finish-no-id "$(CHECK_RUN='' run bash "$here/post.sh" finish)" pass "$t/out" "VERDICT post: COMPLETED success"
 called "-X POST repos/fork/pallas/check-runs" && called "status=completed" \
   && check post-finish-no-id-call pass pass "$t/out" "COMPLETED" || check post-finish-no-id-call fail pass "$t/out" "the completed POST"
-head_of fork/pallas main 1111111111111111111111111111111111111111
+head_of fork/pallas checks 1111111111111111111111111111111111111111
 reset_calls
-check post-finish-main-moved "$(run bash "$here/post.sh" finish)" fail "$t/out" "VERDICT post: WITHHELD main moved"
-called "-X" && check post-finish-main-moved-call fail pass "$t/out" "no post" || check post-finish-main-moved-call pass pass "$t/out" "WITHHELD"
-head_of fork/pallas main $C
+check post-finish-checks-moved "$(run bash "$here/post.sh" finish)" fail "$t/out" "VERDICT post: WITHHELD the checks branch checks moved"
+called "-X" && check post-finish-checks-moved-call fail pass "$t/out" "no post" || check post-finish-checks-moved-call pass pass "$t/out" "WITHHELD"
+head_of fork/pallas checks $C
 head_of up/pallas dev 2222222222222222222222222222222222222222
 reset_calls
 check post-finish-base-moved "$(run bash "$here/post.sh" finish)" fail "$t/out" "VERDICT post: WITHHELD the base up/pallas@dev moved"
@@ -196,7 +197,7 @@ unset SHA BASE CHECKS DETAILS_URL BASE_SHA POSTING CHECK_RUN CONCLUSION
 
 # schedule.sh
 U=4444444444444444444444444444444444444444 P1=6666666666666666666666666666666666666666 P2=7777777777777777777777777777777777777777
-head_of fork/pallas main $C
+head_of fork/pallas checks $C
 head_of me/pallas unit/one $U
 head_of up/pallas dev $B
 head_of up/pallas next 8888888888888888888888888888888888888888
@@ -208,7 +209,7 @@ HEADS
 printf '%s\tdev\n%s\tnext\n' $P1 $P2 > "$FAKE/pulls"
 reset_calls
 check schedule-none "$(run bash "$here/schedule.sh" "$t/heads")" pass "$t/out" "VERDICT schedule: DISPATCHED 3 CURRENT 0 UNRESOLVED 0"
-called "workflow run fork-checks.yml -R fork/pallas --ref main -f sha=$U -f base=up/pallas@dev" \
+called "workflow run fork-checks.yml -R fork/pallas --ref checks -f sha=$U -f base=up/pallas@dev" \
   && check schedule-none-call pass pass "$t/out" "DISPATCH $U" || check schedule-none-call fail pass "$t/out" "the unit dispatch"
 echo "checks=$C base=$B base_ref=up/pallas@dev" > "$FAKE/ext/$U"
 echo "checks=$C base=$B base_ref=up/pallas@dev" > "$FAKE/ext/$P1"
@@ -246,9 +247,9 @@ touch "$FAKE/dispatch-fails"
 echo "checks=1111111111111111111111111111111111111111 base=$B base_ref=up/pallas@dev" > "$FAKE/ext/$U"
 check schedule-dispatch-fails "$(run bash "$here/schedule.sh" "$t/heads")" fail "$t/out" "UNRESOLVED dispatch of $U"
 rm "$FAKE/dispatch-fails"
-head_of fork/pallas main ""
-check schedule-main-unresolved "$(run bash "$here/schedule.sh" "$t/heads")" fail "$t/out" "VERDICT schedule: UNRESOLVED main"
-head_of fork/pallas main $C
+head_of fork/pallas checks ""
+check schedule-checks-unresolved "$(run bash "$here/schedule.sh" "$t/heads")" fail "$t/out" "VERDICT schedule: UNRESOLVED checks of fork/pallas@checks"
+head_of fork/pallas checks $C
 
 if [ "$n" -gt 0 ] && [ "$ok" -eq "$n" ]; then
   echo "VERDICT test: PASSED $ok of $n"

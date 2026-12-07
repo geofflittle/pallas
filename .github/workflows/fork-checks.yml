@@ -3,7 +3,6 @@ run-name: Fork checks of ${{ inputs.sha }} on ${{ inputs.base }}
 
 # Judges one commit of the fork network against its base and posts the verdict as the ci-passed check run at that commit.
 # A job name ending in [CI] marks a job of the upstream CI workflow.
-# Each Rust cache step restores the cache that the CI workflow's job of its shared-key saves on main, and saves nothing.
 
 on:
   workflow_dispatch:
@@ -16,14 +15,6 @@ on:
         description: Branch the commit is judged against, as owner/repo@branch
         required: true
         type: string
-  workflow_call:
-    inputs:
-      sha:
-        required: true
-        type: string
-      base:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -34,7 +25,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERDICT_REPO: SundaeSwap-finance/pallas
+  VERDICT_REPO: ${{ github.repository }}
+  CHECKS_BRANCH: ${{ github.ref_name }}
   SHA: ${{ inputs.sha }}
   BASE: ${{ inputs.base }}
   GH_TOKEN: ${{ github.token }}
@@ -52,24 +44,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      checks: ${{ steps.checks.outputs.checks }}
+      checks: ${{ github.sha }}
       base: ${{ steps.post.outputs.base }}
       posting: ${{ steps.post.outputs.posting }}
       check-run: ${{ steps.post.outputs.check-run }}
     steps:
-      - name: Checks commit
-        id: checks
-        run: |
-          if [[ $GITHUB_WORKFLOW_REF == "$VERDICT_REPO/.github/workflows/fork-checks.yml@"* ]]; then
-            checks=$GITHUB_SHA
-          else
-            checks=$(git ls-remote "https://github.com/$VERDICT_REPO.git" refs/heads/main | cut -f1)
-          fi
-          echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: ${{ env.VERDICT_REPO }}
-          ref: ${{ steps.checks.outputs.checks }}
+          ref: ${{ github.sha }}
           path: checks
           sparse-checkout: |
             .github/fork-checks
@@ -77,7 +60,7 @@ jobs:
       - name: Post in_progress
         id: post
         env:
-          CHECKS: ${{ steps.checks.outputs.checks }}
+          CHECKS: ${{ github.sha }}
           DETAILS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash checks/.github/fork-checks/post.sh start | tee -a "$GITHUB_OUTPUT"
 
@@ -152,7 +135,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: test
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - run: bash checks/.github/fork-checks/pinned-tests.sh tree "$SHA" "$BASE_SHA"
 
@@ -216,7 +198,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: clippy
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - working-directory: tree
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -242,7 +223,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: docs
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - working-directory: tree
         run: cargo doc --workspace --no-deps
@@ -271,7 +251,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: test
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - name: Build
         working-directory: tree
@@ -315,7 +294,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: features
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - working-directory: tree
         run: cargo check --workspace --all-targets ${{ matrix.flags }}
@@ -340,7 +318,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: isolated-features
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - working-directory: tree
         run: cargo check -p pallas-primitives --no-default-features
@@ -365,7 +342,6 @@ jobs:
         with:
           workspaces: tree -> ../target
           shared-key: msrv
-          save-if: false
       - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
       - working-directory: tree
         run: cargo check --workspace --all-targets
