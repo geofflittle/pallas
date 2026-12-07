@@ -226,7 +226,7 @@ impl<'b> MultiEraHeader<'b> {
     }
 
     #[cfg(feature = "unstable")]
-    pub fn as_dijkstra(&self) -> Option<&dijkstra::Header> {
+    pub fn as_dijkstra(&self) -> Option<&dijkstra::Header<'b>> {
         match self {
             MultiEraHeader::Dijkstra(x) => Some(x.deref()),
             _ => None,

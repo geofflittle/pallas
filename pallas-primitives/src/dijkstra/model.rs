@@ -248,9 +248,9 @@ impl HeaderBody {
 
 /// `header = [header_body, body_signature]` (`defs.cddl`).
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Eq, Clone)]
-pub struct Header {
-    #[n(0)]
-    pub header_body: HeaderBody,
+pub struct Header<'b> {
+    #[b(0)]
+    pub header_body: KeepRaw<'b, HeaderBody>,
 
     #[n(1)]
     pub body_signature: Bytes,
@@ -1431,7 +1431,7 @@ pub struct BlockBody<'b> {
 #[derive(Serialize, Deserialize, Encode, Decode, Debug, PartialEq, Clone)]
 pub struct Block<'b> {
     #[n(0)]
-    pub header: KeepRaw<'b, Header>,
+    pub header: KeepRaw<'b, Header<'b>>,
 
     #[b(1)]
     pub block_body: BlockBody<'b>,

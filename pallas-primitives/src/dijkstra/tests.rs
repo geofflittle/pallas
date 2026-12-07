@@ -116,9 +116,8 @@ fn block_of(name: &str) -> Block<'static> {
     block
 }
 
-fn header_of(name: &str) -> Header {
-    let block = block_of(name);
-    minicbor::decode(block.header.raw_cbor()).unwrap()
+fn header_of(name: &str) -> Header<'static> {
+    block_of(name).header.unwrap()
 }
 
 #[test]

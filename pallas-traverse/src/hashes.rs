@@ -122,14 +122,14 @@ impl OriginalHash<32> for KeepRaw<'_, babbage::Header> {
 }
 
 #[cfg(feature = "unstable")]
-impl ComputeHash<32> for dijkstra::Header {
+impl ComputeHash<32> for dijkstra::Header<'_> {
     fn compute_hash(&self) -> Hash<32> {
         Hasher::<256>::hash_cbor(self)
     }
 }
 
 #[cfg(feature = "unstable")]
-impl OriginalHash<32> for KeepRaw<'_, dijkstra::Header> {
+impl OriginalHash<32> for KeepRaw<'_, dijkstra::Header<'_>> {
     fn original_hash(&self) -> Hash<32> {
         Hasher::<256>::hash(self.raw_cbor())
     }
