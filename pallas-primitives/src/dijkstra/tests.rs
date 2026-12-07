@@ -469,7 +469,7 @@ fn cbor_hex<T: minicbor::Encode<()>>(value: &T) -> String {
 }
 
 /// The ledger's leader value, the natural number whose big endian bytes are a leader output.
-fn leader_value(output: &[u8]) -> BigInt {
+fn leader_value(output: &[u8; 32]) -> BigInt {
     let start = output
         .iter()
         .position(|byte| *byte != 0)
@@ -583,7 +583,13 @@ fn dijkstra_headers_read_as_the_node_reads_them() {
             (
                 "leader_vrf_output()",
                 "leader_value",
-                cbor_hex(&leader_value(&header_body.leader_vrf_output())),
+                cbor_hex(&leader_value(
+                    &header_body.leader_vrf_output().try_into().unwrap_or_else(
+                        |output: Vec<u8>| {
+                            panic!("{name}: leader_vrf_output() of {} bytes", output.len())
+                        },
+                    ),
+                )),
             ),
             (
                 "nonce_vrf_output()",

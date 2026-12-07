@@ -239,8 +239,8 @@ readings come from the later commit above.
 The `leader_value` and `nonce_value` columns are the ledger's
 `vrfLeaderValue` and `vrfNonceValue` of the VRF output. They come from the
 reference writer image tagged `cb14cb3d3733-9df9f98cce86-4c90ae79ad05`
-(content hash
-`sha256:8f6abbf06e98096a6ca1a8850c0ff5b58933c971dcd8e508ecf32e6861ed10aa`),
+(image digest
+`sha256:f0f02662da5e2466e94b059bb220263a3a91b1ae0948ffac919d63d1509f7c85`),
 at the same ledger commit, whose other columns equal byte for byte the ones
 the image above wrote.
 
