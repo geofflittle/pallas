@@ -29,17 +29,36 @@ added() { rows | F="$1" T="$2" awk -F'\t' '$2 == "A" && $1 ~ ENVIRON["F"] && $3 
 # Prints the word a rule's verdict counts in.
 word() { case $1 in 1|14|15|16|26|46) echo HITS ;; *) echo FINDINGS ;; esac; }
 
+# The start of a Rust fn declaration, up to and including the word fn.
+FN_DECL='^[ \t]*(pub(\([a-z]+\))? )?((const|async|unsafe) )*fn '
+
+# Returns success when line $2 of file $1 at the head is inside a test fn with the attribute #[allow(deprecated)].
+allowed_test() {
+  git -C "$repo" show "$head:$1" | L="$2" D="$FN_DECL" awk 'NR > ENVIRON["L"] + 0 { exit }
+    /^[ \t]*#\[/ { attrs = attrs $0; next }
+    /^[ \t]*(\/\/|$)/ { next }
+    $0 ~ ENVIRON["D"] { fnattrs = attrs; attrs = ""; next }
+    { attrs = "" }
+    END { exit !(fnattrs ~ /allow\(deprecated\)/ && fnattrs ~ /#\[([a-z_]+::)?test\]/) }'
+}
+
 # Prints one line per instance of rule $1 in the diff.
 instances() {
   case $1 in
     1) rows | awk -F'\t' '$2 == "R" && $1 ~ /\.rs$/ && $3 ~ /^[ \t]*pub (fn|enum|struct|type|trait) / { print $1 ": " $3 }' ;;
     4)
-      local names name
-      names=$(rows | awk -F'\t' '$2 == "A" && $3 ~ /#\[deprecated/ { want = 1; next }
-        want && $2 == "A" && match($3, /fn [A-Za-z_0-9]+/) { print substr($3, RSTART + 3, RLENGTH - 3); want = 0 }' | sort -u)
+      local names name hit
+      names=$(rows | D="$FN_DECL" awk -F'\t' '$1 != file { file = $1; want = 0 }
+        $2 == "R" { next }
+        $2 == "A" && $3 ~ /#\[deprecated/ { want = 1; next }
+        want && match($3, ENVIRON["D"] "[A-Za-z_0-9]+") { s = substr($3, RSTART, RLENGTH); sub(/.*fn /, "", s); print s; want = 0; next }
+        want && $3 ~ /^[ \t]*(pub(\([a-z]+\))? )?(struct|enum|trait|type|impl|mod|static|use)[ <{(]/ { want = 0 }' | sort -u)
       for name in $names; do
         if [ -n "$repo" ] && [ -n "$head" ]; then
-          git -C "$repo" grep -n -F "$name(" "$head" -- '*.rs' | N="$name" awk '$0 !~ ("fn " ENVIRON["N"] "[(<]")' | cut -d: -f2-
+          git -C "$repo" grep -n -F "$name(" "$head" -- '*.rs' | N="$name" awk '$0 !~ ("fn " ENVIRON["N"] "[(<]")' | cut -d: -f2- |
+            while IFS= read -r hit; do
+              allowed_test "${hit%%:*}" "$(echo "$hit" | cut -d: -f2)" || echo "$hit"
+            done
         else
           rows | N="$name" awk -F'\t' '$2 == "A" && index($3, ENVIRON["N"] "(") && $3 !~ ("fn " ENVIRON["N"] "[(<]") { print $1 ": " $3 }'
         fi
