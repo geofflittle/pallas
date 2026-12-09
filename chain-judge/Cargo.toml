@@ -1,0 +1,17 @@
+[package]
+name = "chain-judge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pallas-network = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f" }
+pallas-codec = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f" }
+pallas-traverse = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f", features = ["unstable"] }
+pallas-utxorpc = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f", features = ["unstable"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
