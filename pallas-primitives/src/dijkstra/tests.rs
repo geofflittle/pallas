@@ -3433,8 +3433,8 @@ fn read_shared_body_fields(
         read_certificate(r, &format!("{path}.certs[{i}]"), certificate);
     }
     r.map(&format!("{path}.withdrawals"), withdrawals.iter().flatten());
-    r.optional(format!("{path}.ttl"), ttl.as_ref());
-    r.optional(format!("{path}.start"), validity_interval_start.as_ref());
+    r.optional(format!("{path}.ttl"), validity_interval_start.as_ref());
+    r.optional(format!("{path}.start"), ttl.as_ref());
     let guards: Vec<StakeCredential> = match guards {
         Some(Guards::AddrKeyhashes(hashes)) => hashes
             .iter()
