@@ -619,6 +619,35 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn dijkstra_headers_hash_as_the_node_recorded_them() {
+        let headers = [
+            (
+                include_str!("../../test_data/musashi-9727.header"),
+                "70632ec964aec93cbb5dc3bf117d55653271b026fab4aaa9546b938cf1d679de",
+            ),
+            (
+                include_str!("../../test_data/musashi-11726.header"),
+                "f44a6322824ace73cf32a5d41a9bee626fe411a72281fb45c24f6c02500ebcb8",
+            ),
+            (
+                include_str!("../../test_data/musashi-12504.header"),
+                "7cf9ed50010f3de587102db638074267c7a7f74a2d07a8d590e7fdf46a739669",
+            ),
+            (
+                include_str!("../../test_data/musashi-13449.header"),
+                "896c99d299ca0cc0127140bac646fb58cb23539aee3ecef9bba94674590db0e3",
+            ),
+        ];
+
+        for (header_str, hash) in headers {
+            let cbor = hex::decode(header_str).expect("invalid hex");
+            let header = crate::MultiEraHeader::decode(7, None, &cbor).expect("invalid cbor");
+            assert_eq!(header.hash().to_string(), hash);
+        }
+    }
+
     /// The header's body size and hash are the producer's, not this crate's encoder.
     #[cfg(feature = "unstable")]
     #[test]
