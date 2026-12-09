@@ -80,6 +80,7 @@ async fn follow_once(
     changed.send_replace(());
 
     let mut pending: Vec<Seen> = Vec::new();
+    let mut awaited = false;
     loop {
         let next = peer
             .chainsync()
@@ -90,23 +91,10 @@ async fn follow_once(
             NextResponse::RollForward(header, tip) => {
                 let (slot, previous) = header_slot_and_previous(&header.cbor)?;
                 pending.push(Seen { slot, previous });
-                match tip.0 {
-                    Point::Specific(tip_slot, tip_hash) if tip_slot == slot => {
-                        fetch(&mut peer, &pending, &tip_hash, shared).await?;
-                        pending.clear();
-                        changed.send_replace(());
-                    }
-                    _ if pending.len() > BATCH => {
-                        let last = pending.pop().expect("pending holds more than a batch");
-                        let hash = last
-                            .previous
-                            .clone()
-                            .ok_or("a header after the first names no previous block")?;
-                        fetch(&mut peer, &pending, &hash, shared).await?;
-                        pending = vec![last];
-                        changed.send_replace(());
-                    }
-                    _ => {}
+                if let Some((count, hash)) = fetchable(&pending, &tip.0, awaited)? {
+                    fetch(&mut peer, &pending[..count], &hash, shared).await?;
+                    pending.drain(..count);
+                    changed.send_replace(());
                 }
             }
             NextResponse::RollBackward(point, _) => {
@@ -119,6 +107,7 @@ async fn follow_once(
                 changed.send_replace(());
             }
             NextResponse::Await => {
+                awaited = true;
                 let mut f = shared.lock().unwrap();
                 f.at_tip = true;
                 let c = f.chain.counts();
@@ -130,6 +119,31 @@ async fn follow_once(
                 changed.send_replace(());
             }
         }
+    }
+}
+
+/// How many of the pending headers to fetch now, and the hash of the last of them.
+fn fetchable(
+    pending: &[Seen],
+    tip: &Point,
+    awaited: bool,
+) -> Result<Option<(usize, Vec<u8>)>, String> {
+    let held = if awaited { 1 } else { BATCH };
+    let Some(last) = pending.last() else {
+        return Ok(None);
+    };
+    match tip {
+        Point::Specific(tip_slot, tip_hash) if *tip_slot == last.slot => {
+            Ok(Some((pending.len(), tip_hash.clone())))
+        }
+        _ if pending.len() > held => {
+            let hash = last
+                .previous
+                .clone()
+                .ok_or("a header after the first names no previous block")?;
+            Ok(Some((pending.len() - 1, hash)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -184,4 +198,53 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(slots: &[u64]) -> Vec<Seen> {
+        slots
+            .iter()
+            .map(|s| Seen {
+                slot: *s,
+                previous: Some(vec![*s as u8 - 1]),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn catching_up_fetches_everything_once_the_tip_names_the_last_header() {
+        let pending = seen(&[10, 11, 12]);
+        let tip = Point::Specific(12, vec![0xaa]);
+        assert_eq!(
+            fetchable(&pending, &tip, false).unwrap(),
+            Some((3, vec![0xaa]))
+        );
+    }
+
+    #[test]
+    fn catching_up_holds_a_short_run_of_headers_the_tip_is_past() {
+        let pending = seen(&[10, 11, 12]);
+        let tip = Point::Specific(90, vec![0xaa]);
+        assert_eq!(fetchable(&pending, &tip, false).unwrap(), None);
+    }
+
+    #[test]
+    fn at_the_tip_a_header_whose_tip_names_its_predecessor_fetches_the_predecessor() {
+        let pending = seen(&[11, 12]);
+        let tip = Point::Specific(11, vec![11]);
+        assert_eq!(
+            fetchable(&pending, &tip, true).unwrap(),
+            Some((1, vec![11]))
+        );
+    }
+
+    #[test]
+    fn at_the_tip_one_header_with_no_known_hash_waits() {
+        let pending = seen(&[12]);
+        let tip = Point::Specific(11, vec![11]);
+        assert_eq!(fetchable(&pending, &tip, true).unwrap(), None);
+    }
 }
