@@ -214,4 +214,30 @@ mod tests {
         assert_eq!(v["feed"][1]["leios_certificate"], json!(true));
         assert_eq!(v["feed"][1]["reading"]["kind"], json!("decoded"));
     }
+
+    fn pallas_revisions(manifest: &str) -> Vec<&str> {
+        manifest
+            .lines()
+            .filter(|l| l.starts_with("pallas-"))
+            .filter_map(|l| l.split("rev = \"").nth(1))
+            .filter_map(|r| r.split('"').next())
+            .collect()
+    }
+
+    #[test]
+    fn the_page_names_the_revision_every_pallas_dependency_builds() {
+        let revisions = pallas_revisions(include_str!("../Cargo.toml"));
+        assert!(!revisions.is_empty());
+        assert!(revisions.iter().all(|r| r.starts_with(PALLAS_REVISION)));
+    }
+
+    #[test]
+    fn a_pallas_dependency_at_another_revision_is_told_apart() {
+        let manifest = "pallas-codec = { git = \"x\", rev = \"1cc2fe8ba0\" }\n";
+        assert!(
+            !pallas_revisions(manifest)
+                .iter()
+                .all(|r| r.starts_with(PALLAS_REVISION))
+        );
+    }
 }
