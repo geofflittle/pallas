@@ -3035,18 +3035,11 @@ struct KnownDifference {
 }
 
 /// The accepted differences between pallas's reading of a generated value and the ledger's.
-const KNOWN_DIFFERENCES: &[KnownDifference] = &[
-    KnownDifference {
-        value: "ppu-arb-0",
-        path: "$",
-        reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
-    },
-    KnownDifference {
-        value: "tx-arb-0",
-        path: "$.body.ttl",
-        reason: "planted, no value shows it",
-    },
-];
+const KNOWN_DIFFERENCES: &[KnownDifference] = &[KnownDifference {
+    value: "ppu-arb-0",
+    path: "$",
+    reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
+}];
 
 /// Ledger reading paths that pallas-primitives does not compute: the header hash is pallas-traverse's.
 const NOT_READ_HERE: &[&str] = &["$.header.hash"];
