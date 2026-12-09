@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upstream pallas reads the Musashi chain, live</title>
+<style>
+  :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
+  body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 48px; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  h2 { font-size: 18px; margin: 32px 0 8px; }
+  p { margin: 6px 0; }
+  .milestone { font-size: 17px; max-width: 900px; }
+  .status { color: var(--muted); margin-top: 12px; }
+  .status b { color: var(--ink); }
+  .error { color: var(--fail); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .score td { font-size: 17px; }
+  .count { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .kind { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .feed td { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .pass { color: var(--pass); }
+  .fail { color: var(--fail); }
+  .wait { color: var(--wait); }
+  .note { color: var(--muted); font-size: 14px; }
+  pre { background: #eef0f2; padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+  a { color: #1f5fa8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Upstream pallas reads the Musashi chain, live</h1>
+  <p class="milestone">The milestone: a developer using upstream pallas can read any Dijkstra block and protocol parameters the ledger accepts. They can decode them, get a block's correct hash, read its transactions and sub transactions, and serve all of it over UTxO RPC v1.</p>
+  <p class="status" id="status">Connecting.</p>
+
+  <h2>Scoreboard</h2>
+  <table class="score">
+    <thead>
+      <tr>
+        <th>What pallas does with each block</th>
+        <th>Before: pallas <a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">dijkstra 1cc2fe8ba</a></th>
+        <th>After: the PR stack at <a id="head-link" href="#">head</a></th>
+        <th>Moved by</th>
+      </tr>
+    </thead>
+    <tbody id="scoreboard"></tbody>
+  </table>
+  <p class="note">A live count covers every block of the chain from its first block to now, judged by this program since it started. A recorded count comes from the run it names.</p>
+
+  <h2>Live feed</h2>
+  <table class="feed">
+    <thead>
+      <tr><th>Height</th><th>Slot</th><th>Hash</th><th>Transactions</th><th>Leios certificate</th><th>Decode</th><th>Header hash</th><th>UTxO RPC v1</th></tr>
+    </thead>
+    <tbody id="feed"></tbody>
+  </table>
+  <p class="note">A block with a Leios certificate certifies an endorser block. The transactions of that endorser block arrive with it from the node, and reading them is the next milestone.</p>
+
+  <h2>Run it yourself</h2>
+  <p>This page comes from one Rust program that follows IOG's relay from the first block and judges each block with pallas at the revision its manifest pins. With a Rust toolchain, from a clone of its repository:</p>
+  <pre>cargo run --release --manifest-path chain-judge/Cargo.toml</pre>
+  <p class="note">It serves this same page at http://127.0.0.1:8164/. The repository is not public yet.</p>
+</main>
+<script>
+  let view = null;
+
+  function el(tag, attrs, children) {
+    const e = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { e[k] = v; });
+    (children || []).forEach((c) => e.append(c));
+    return e;
+  }
+
+  function cell(c) {
+    if (c.kind === "live") {
+      const parts = [el("span", { className: "count " + (c.pass === c.of - c.waiting ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() })];
+      if (c.waiting > 0) parts.push(el("span", { className: "kind wait", textContent: c.waiting + " waiting for the next block" }));
+      parts.push(el("span", { className: "kind", textContent: "live" }));
+      return el("td", {}, parts);
+    }
+    if (c.kind === "recorded") {
+      return el("td", {}, [
+        el("span", { className: "count " + (c.pass === c.of ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() }),
+        el("span", { className: "kind", textContent: "recorded: " + c.run }),
+      ]);
+    }
+    return el("td", {}, [el("span", { className: "kind", textContent: "none: " + c.reason })]);
+  }
+
+  function pr(n) {
+    if (n === null) return el("td", {}, []);
+    return el("td", {}, [el("a", { href: "https://github.com/txpipe/pallas/pull/" + n, textContent: "#" + n })]);
+  }
+
+  function verdict(text, cls, title) {
+    return el("td", { className: cls, textContent: text, title: title || "" });
+  }
+
+  function row(r) {
+    const d = r.reading;
+    const decoded = d.kind === "decoded";
+    const link = r.link.kind === "linked" ? verdict("linked", "pass")
+      : r.link.kind === "broken" ? verdict("broken", "fail", "the next block names " + r.link.expected)
+      : verdict("waiting for the next block", "wait");
+    const mapping = !decoded ? verdict("not decoded", "fail")
+      : d.mapping.kind === "mapped" ? verdict("mapped", "pass") : verdict("fails", "fail", d.mapping.error);
+    const cert = r.leios_certificate === null ? "unreadable" : r.leios_certificate ? "yes" : "no";
+    return el("tr", {}, [
+      el("td", { textContent: decoded ? d.height.toLocaleString() : "" }),
+      el("td", { textContent: r.slot.toLocaleString() }),
+      el("td", { className: "mono", textContent: decoded ? d.hash.slice(0, 16) : "" }),
+      el("td", { textContent: decoded ? d.transactions : "" }),
+      el("td", { textContent: cert }),
+      decoded ? verdict("decoded", "pass") : verdict("fails", "fail", d.error),
+      link,
+      mapping,
+    ]);
+  }
+
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 60 ? s + " s ago" : Math.floor(s / 60) + " min " + (s % 60) + " s ago";
+  }
+
+  function status() {
+    if (!view) return;
+    const s = document.getElementById("status");
+    const parts = ["Following ", el("b", { textContent: view.relay }), " with pallas " + view.pallas_revision + ". "];
+    parts.push(view.at_tip ? "At the tip of the chain. " : "Catching up from the first block. ");
+    if (view.last_block_at_ms !== null) parts.push("Last block judged " + ago(view.last_block_at_ms) + ".");
+    if (view.error !== null) parts.push(el("span", { className: "error", textContent: " The connection failed and is retried: " + view.error }));
+    s.replaceChildren(...parts);
+  }
+
+  function render(v) {
+    view = v;
+    const link = document.getElementById("head-link");
+    link.href = "https://github.com/geofflittle/pallas/commit/" + v.pallas_revision;
+    link.textContent = v.pallas_revision;
+    document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
+      el("tr", {}, [el("td", { textContent: r.item }), cell(r.base), cell(r.head), pr(r.pr)])));
+    document.getElementById("feed").replaceChildren(...v.feed.map(row));
+    status();
+  }
+
+  new EventSource("/events").onmessage = (e) => render(JSON.parse(e.data));
+  setInterval(status, 1000);
+</script>
+</body>
+</html>

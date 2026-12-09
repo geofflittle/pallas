@@ -3,3 +3,5 @@
 pub mod chain;
 pub mod follow;
 pub mod judge;
+pub mod serve;
+pub mod view;
