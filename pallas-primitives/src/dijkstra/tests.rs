@@ -1,13 +1,14 @@
 use super::{
-    AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockBody,
+    AccountBalanceInterval, AccountBalanceIntervals, Anchor, AuxiliaryData, Block, BlockBody,
     BlockTransaction, Certificate, Constr, CostModels, DRep, DatumOption, DirectDeposits,
-    EbReferencesAnnouncement, EndorserBlock, GovAction, Guards, Header, HeaderBody,
-    HeaderVersionInfo, LegacyTransactionOutput, MempoolTransaction, Mint, NativeScript, NetworkId,
-    NonEmptySet, OperationalCert, PlutusData, PositiveCoin, PostAlonzoAuxiliaryData,
-    PostAlonzoTransactionOutput, ProposalProcedure, ProtocolParamUpdate, RationalNumber, Relay,
-    RequiredTopLevelGuards, ScriptRef, Set, SetArm, ShelleyMaAuxiliaryData, StakeCredential,
-    SubTransaction, SubTransactionBody, TransactionBody, TransactionInput, TransactionOutput,
-    Value, Voter, VotingProcedures, VrfCert, Withdrawals, WitnessSet,
+    EbReferencesAnnouncement, EndorserBlock, GovAction, GovActionId, Guards, Header, HeaderBody,
+    HeaderVersionInfo, LegacyTransactionOutput, LeiosCertificate, MempoolTransaction, Metadatum,
+    Mint, NativeScript, NetworkId, NonEmptySet, OperationalCert, PlutusData, PositiveCoin,
+    PostAlonzoAuxiliaryData, PostAlonzoTransactionOutput, ProposalProcedure, ProtocolParamUpdate,
+    RationalNumber, RedeemerTag, Relay, RequiredTopLevelGuards, RewardAccount, ScriptRef, Set,
+    SetArm, ShelleyMaAuxiliaryData, StakeCredential, SubTransaction, SubTransactionBody,
+    TransactionBody, TransactionInput, TransactionOutput, Value, Vote, Voter, VotingProcedure,
+    VotingProcedures, VrfCert, Withdrawals, WitnessSet,
 };
 use crate::flat_enum::{assert_reads_either_length_form, decode_all};
 use crate::{BigInt, Nonce, NonceVariant};
@@ -3032,14 +3033,11 @@ struct KnownDifference {
     value: &'static str,
     path: &'static str,
     reason: &'static str,
+    accepted_by: &'static str,
 }
 
 /// The accepted differences between pallas's reading of a generated value and the ledger's.
-const KNOWN_DIFFERENCES: &[KnownDifference] = &[KnownDifference {
-    value: "ppu-arb-0",
-    path: "$",
-    reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
-}];
+const KNOWN_DIFFERENCES: &[KnownDifference] = &[];
 
 /// Ledger reading paths that pallas-primitives does not compute: the header hash is pallas-traverse's.
 const NOT_READ_HERE: &[&str] = &["$.header.hash"];
@@ -3073,6 +3071,22 @@ fn generated_readings_commit() -> Option<&'static str> {
     row.split('`').nth(1)
 }
 
+/// A value the ledger's reading gives as one CBOR leaf, because it has no fields.
+trait Leaf: minicbor::Encode<()> {}
+
+impl Leaf for u32 {}
+impl Leaf for u64 {}
+impl Leaf for String {}
+impl Leaf for Bytes {}
+impl Leaf for pallas_codec::utils::Int {}
+impl Leaf for pallas_codec::utils::PositiveCoin {}
+impl Leaf for crate::NonZeroInt {}
+impl Leaf for crate::NetworkId {}
+impl Leaf for BigInt {}
+impl Leaf for Nonce {}
+impl<const N: usize> Leaf for Hash<N> {}
+impl<T: Leaf> Leaf for Option<T> {}
+
 /// The leaves of a value as pallas reads it, each a path from the root and the leaf as the ledger's reader writes it.
 #[derive(Default)]
 struct Reading(Vec<(String, String)>);
@@ -3082,38 +3096,24 @@ impl Reading {
         self.0.push((path, leaf.into()));
     }
 
-    fn cbor<T: minicbor::Encode<()>>(&mut self, path: String, value: &T) {
+    fn cbor<T: Leaf>(&mut self, path: String, value: &T) {
         self.leaf(path, cbor_hex(value));
     }
 
-    fn optional<T: minicbor::Encode<()>>(&mut self, path: String, value: Option<&T>) {
+    fn optional<T: Leaf>(&mut self, path: String, value: Option<&T>) {
         match value {
             Some(value) => self.cbor(path, value),
             None => self.leaf(path, "null"),
         }
     }
 
-    fn set<'a, T: minicbor::Encode<()> + 'a>(
-        &mut self,
-        path: &str,
-        items: impl IntoIterator<Item = &'a T>,
-    ) {
+    fn set<'a, T: Leaf + 'a>(&mut self, path: &str, items: impl IntoIterator<Item = &'a T>) {
         for item in items {
             self.cbor(format!("{path}[]"), item);
         }
     }
 
-    fn list<'a, T: minicbor::Encode<()> + 'a>(
-        &mut self,
-        path: &str,
-        items: impl IntoIterator<Item = &'a T>,
-    ) {
-        for (i, item) in items.into_iter().enumerate() {
-            self.cbor(format!("{path}[{i}]"), item);
-        }
-    }
-
-    fn map<'a, K: minicbor::Encode<()> + 'a, V: minicbor::Encode<()> + 'a>(
+    fn map<'a, K: Leaf + 'a, V: Leaf + 'a>(
         &mut self,
         path: &str,
         entries: impl IntoIterator<Item = (&'a K, &'a V)>,
@@ -3217,6 +3217,289 @@ fn read_data(r: &mut Reading, path: &str, data: &PlutusData) {
     }
 }
 
+/// Adds the leaves of a Plutus integer at a path.
+fn read_data_int(r: &mut Reading, path: &str, value: impl ToString) {
+    r.leaf(format!("{path}.tag"), "int");
+    r.leaf(format!("{path}.v"), value.to_string());
+}
+
+/// Adds the leaves of a Plutus list at a path, each item by the given reader.
+fn read_data_list<T>(
+    r: &mut Reading,
+    path: &str,
+    items: impl IntoIterator<Item = T>,
+    mut read: impl FnMut(&mut Reading, &str, T),
+) {
+    r.leaf(format!("{path}.tag"), "list");
+    for (i, item) in items.into_iter().enumerate() {
+        read(r, &format!("{path}.items[{i}]"), item);
+    }
+}
+
+/// The numerator and denominator of a rational in lowest terms.
+fn lowest_terms(ratio: &RationalNumber) -> [u64; 2] {
+    let (mut a, mut b) = (ratio.numerator, ratio.denominator);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let divisor = a.max(1);
+    [ratio.numerator / divisor, ratio.denominator / divisor]
+}
+
+/// Adds the leaves of a rational as the ledger's Plutus data of it, a list of its numerator and denominator in lowest terms.
+fn read_data_ratio(r: &mut Reading, path: &str, ratio: &RationalNumber) {
+    read_data_list(r, path, lowest_terms(ratio), read_data_int);
+}
+
+/// Adds the leaves of a Plutus constructor at a path, its fields by the given reader.
+fn read_data_constr(r: &mut Reading, path: &str, ix: u64, read: impl FnOnce(&mut Reading, &str)) {
+    r.leaf(format!("{path}.tag"), "constr");
+    r.leaf(format!("{path}.ix"), ix.to_string());
+    read(r, &format!("{path}.fields[0]"));
+}
+
+/// Adds the leaves of a parameter update, each field set under its name in the ledger's parameter list with the ledger's Plutus data of its value.
+fn read_parameter_update(r: &mut Reading, path: &str, update: &ProtocolParamUpdate) {
+    let ProtocolParamUpdate {
+        minfee_a,
+        minfee_b,
+        max_block_body_size,
+        max_transaction_size,
+        max_block_header_size,
+        key_deposit,
+        pool_deposit,
+        maximum_epoch,
+        desired_number_of_stake_pools,
+        pool_pledge_influence,
+        expansion_rate,
+        treasury_growth_rate,
+        min_pool_cost,
+        ada_per_utxo_byte,
+        cost_models_for_script_languages,
+        execution_costs,
+        max_tx_ex_units,
+        max_block_ex_units,
+        max_value_size,
+        collateral_percentage,
+        max_collateral_inputs,
+        pool_voting_thresholds,
+        drep_voting_thresholds,
+        min_committee_size,
+        committee_term_limit,
+        governance_action_validity_period,
+        governance_action_deposit,
+        drep_deposit,
+        drep_inactivity_period,
+        minfee_refscript_cost_per_byte,
+        max_ref_script_size_per_block,
+        max_ref_script_size_per_tx,
+        ref_script_cost_stride,
+        ref_script_cost_multiplier,
+        max_pledge_leverage,
+        min_pool_margin,
+        leios_announcement_period_length,
+        leios_vote_period_length,
+        leios_diffusion_period_length,
+        leios_committee_size,
+        leios_quorum_stake_threshold,
+        max_endorser_block_references_size,
+        max_endorser_block_txs_size,
+        max_endorser_block_execution_units,
+        max_ref_script_size_per_endorser_block,
+        peras_min_candidate_block_age,
+        peras_healing_factor,
+        peras_cert_boost,
+        peras_target_committee_size,
+        peras_bootstrap_round,
+        peras_quorum_threshold_safety_margin,
+        ref_inputs_cost_per_multi_asset_byte,
+        ref_inputs_cost_per_datum_byte,
+    } = update;
+    let ints = [
+        ("txFeePerByte", minfee_a),
+        ("txFeeFixed", minfee_b),
+        ("maxBlockBodySize", max_block_body_size),
+        ("maxTxSize", max_transaction_size),
+        ("maxBlockHeaderSize", max_block_header_size),
+        ("stakeAddressDeposit", key_deposit),
+        ("stakePoolDeposit", pool_deposit),
+        ("poolRetireMaxEpoch", maximum_epoch),
+        ("stakePoolTargetNum", desired_number_of_stake_pools),
+        ("minPoolCost", min_pool_cost),
+        ("utxoCostPerByte", ada_per_utxo_byte),
+        ("maxValueSize", max_value_size),
+        ("collateralPercentage", collateral_percentage),
+        ("maxCollateralInputs", max_collateral_inputs),
+        ("committeeMinSize", min_committee_size),
+        ("committeeMaxTermLength", committee_term_limit),
+        ("govActionLifetime", governance_action_validity_period),
+        ("govActionDeposit", governance_action_deposit),
+        ("dRepDeposit", drep_deposit),
+        ("dRepActivity", drep_inactivity_period),
+        ("maxRefScriptSizePerBlock", max_ref_script_size_per_block),
+        ("maxRefScriptSizePerTx", max_ref_script_size_per_tx),
+        ("refScriptCostStride", ref_script_cost_stride),
+        (
+            "leiosAnnouncementPeriodLength",
+            leios_announcement_period_length,
+        ),
+        ("leiosVotePeriodLength", leios_vote_period_length),
+        ("leiosDiffusionPeriodLength", leios_diffusion_period_length),
+        ("leiosCommitteeSize", leios_committee_size),
+        (
+            "maxEndorserBlockReferencesSize",
+            max_endorser_block_references_size,
+        ),
+        ("maxEndorserBlockTxsSize", max_endorser_block_txs_size),
+        (
+            "maxRefScriptSizePerEndorserBlock",
+            max_ref_script_size_per_endorser_block,
+        ),
+        ("perasMinCandidateBlockAge", peras_min_candidate_block_age),
+        ("perasCertBoost", peras_cert_boost),
+        ("perasTargetCommitteeSize", peras_target_committee_size),
+        (
+            "refInputsCostPerMultiAssetByte",
+            ref_inputs_cost_per_multi_asset_byte,
+        ),
+        ("refInputsCostPerDatumByte", ref_inputs_cost_per_datum_byte),
+    ];
+    for (name, value) in ints {
+        if let Some(value) = value {
+            read_data_int(r, &format!("{path}.{name}"), value);
+        }
+    }
+    let ratios = [
+        ("poolPledgeInfluence", pool_pledge_influence),
+        ("monetaryExpansion", expansion_rate),
+        ("treasuryCut", treasury_growth_rate),
+        ("minFeeRefScriptCostPerByte", minfee_refscript_cost_per_byte),
+        ("refScriptCostMultiplier", ref_script_cost_multiplier),
+        ("minPoolMargin", min_pool_margin),
+        ("leiosQuorumStakeThreshold", leios_quorum_stake_threshold),
+        ("perasHealingFactor", peras_healing_factor),
+        (
+            "perasQuorumThresholdSafetyMargin",
+            peras_quorum_threshold_safety_margin,
+        ),
+    ];
+    for (name, value) in ratios {
+        if let Some(value) = value {
+            read_data_ratio(r, &format!("{path}.{name}"), value);
+        }
+    }
+    let units = [
+        ("maxTxExecutionUnits", max_tx_ex_units),
+        ("maxBlockExecutionUnits", max_block_ex_units),
+        (
+            "maxEndorserBlockExecutionUnits",
+            max_endorser_block_execution_units,
+        ),
+    ];
+    for (name, value) in units {
+        if let Some(units) = value {
+            read_data_list(
+                r,
+                &format!("{path}.{name}"),
+                [units.mem, units.steps],
+                read_data_int,
+            );
+        }
+    }
+    if let Some(models) = cost_models_for_script_languages {
+        let CostModels {
+            plutus_v1,
+            plutus_v2,
+            plutus_v3,
+            plutus_v4,
+            unknown,
+        } = models;
+        let named = [
+            (0, plutus_v1),
+            (1, plutus_v2),
+            (2, plutus_v3),
+            (3, plutus_v4),
+        ];
+        let entries = named
+            .into_iter()
+            .filter_map(|(language, model)| Some((language, model.as_ref()?)))
+            .chain(unknown.iter().map(|(language, model)| (*language, model)));
+        r.leaf(format!("{path}.costModels.tag"), "map");
+        for (i, (language, model)) in entries.enumerate() {
+            read_data_int(r, &format!("{path}.costModels.entries[{i}][0]"), language);
+            read_data_list(
+                r,
+                &format!("{path}.costModels.entries[{i}][1]"),
+                model,
+                read_data_int,
+            );
+        }
+    }
+    if let Some(prices) = execution_costs {
+        read_data_list(
+            r,
+            &format!("{path}.executionUnitPrices"),
+            [&prices.mem_price, &prices.step_price],
+            read_data_ratio,
+        );
+    }
+    if let Some(t) = pool_voting_thresholds {
+        read_data_list(
+            r,
+            &format!("{path}.poolVotingThresholds"),
+            [
+                &t.motion_no_confidence,
+                &t.committee_normal,
+                &t.committee_no_confidence,
+                &t.hard_fork_initiation,
+                &t.security_voting_threshold,
+            ],
+            read_data_ratio,
+        );
+    }
+    if let Some(t) = drep_voting_thresholds {
+        read_data_list(
+            r,
+            &format!("{path}.dRepVotingThresholds"),
+            [
+                &t.motion_no_confidence,
+                &t.committee_normal,
+                &t.committee_no_confidence,
+                &t.update_constitution,
+                &t.hard_fork_initiation,
+                &t.pp_network_group,
+                &t.pp_economic_group,
+                &t.pp_technical_group,
+                &t.pp_governance_group,
+                &t.treasury_withdrawal,
+            ],
+            read_data_ratio,
+        );
+    }
+    let absent = |r: &mut Reading, name: &str| {
+        r.leaf(format!("{path}.{name}.tag"), "constr");
+        r.leaf(format!("{path}.{name}.ix"), "1");
+    };
+    match max_pledge_leverage {
+        Some(Nullable::Some(ratio)) => {
+            read_data_constr(r, &format!("{path}.maxPledgeLeverage"), 0, |r, field| {
+                read_data_ratio(r, field, ratio)
+            })
+        }
+        Some(_) => absent(r, "maxPledgeLeverage"),
+        None => {}
+    }
+    match peras_bootstrap_round {
+        Some(Nullable::Some(round)) => {
+            read_data_constr(r, &format!("{path}.perasBootstrapRound"), 0, |r, field| {
+                read_data_int(r, field, round)
+            })
+        }
+        Some(_) => absent(r, "perasBootstrapRound"),
+        None => {}
+    }
+}
+
 /// Adds the leaves of a native script at a path.
 fn read_native_script(r: &mut Reading, path: &str, script: &NativeScript) {
     let scripts = |r: &mut Reading, tag: &str, scripts: &[NativeScript]| {
@@ -3246,7 +3529,7 @@ fn read_native_script(r: &mut Reading, path: &str, script: &NativeScript) {
         }
         NativeScript::ScriptRequireGuard(credential) => {
             r.leaf(format!("{path}.tag"), "guard");
-            r.cbor(format!("{path}.cred"), credential);
+            read_credential(r, &format!("{path}.cred"), credential);
         }
     }
 }
@@ -3335,37 +3618,305 @@ fn read_output(r: &mut Reading, path: &str, output: &TransactionOutput) {
     }
 }
 
-/// Adds the leaves of a certificate at a path, a pool registration by its fields and any other whole.
-fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
-    let Certificate::PoolRegistration {
-        operator,
-        vrf_keyhash,
-        bls_key,
-        pledge,
-        cost,
-        margin,
-        reward_account,
-        pool_owners,
-        relays,
-        pool_metadata,
-    } = certificate
-    else {
-        return r.cbor(path.to_string(), certificate);
+/// Adds the leaves of a credential at a path.
+fn read_credential(r: &mut Reading, path: &str, credential: &StakeCredential) {
+    let (tag, hash) = match credential {
+        StakeCredential::AddrKeyhash(hash) => ("key", hash),
+        StakeCredential::ScriptHash(hash) => ("script", hash),
     };
-    r.leaf(format!("{path}.tag"), "pool_reg");
-    r.cbor(format!("{path}.operator"), operator);
-    r.cbor(format!("{path}.vrf"), vrf_keyhash);
-    match bls_key {
-        Some(Nullable::Some(key)) => r.cbor(format!("{path}.bls"), key),
-        _ => r.leaf(format!("{path}.bls"), "null"),
+    r.leaf(format!("{path}.tag"), tag);
+    r.cbor(format!("{path}.hash"), hash);
+}
+
+/// Adds the leaves of each element of a set of composite values under the bytes it is written as.
+fn read_keyed<'a, T: minicbor::Encode<()> + 'a>(
+    r: &mut Reading,
+    path: &str,
+    items: impl IntoIterator<Item = &'a T>,
+    read: impl Fn(&mut Reading, &str, &T),
+) {
+    for item in items {
+        read(r, &format!("{path}{{{}}}", cbor_hex(item)), item);
     }
-    r.cbor(format!("{path}.pledge"), pledge);
-    r.cbor(format!("{path}.cost"), cost);
-    r.cbor(format!("{path}.margin"), margin);
-    r.cbor(format!("{path}.account"), reward_account);
-    r.set(&format!("{path}.owners"), pool_owners);
-    r.list(&format!("{path}.relays"), relays);
-    r.optional(format!("{path}.metadata"), pool_metadata.as_ref());
+}
+
+/// Adds the leaves of each entry of a map with composite keys, its key and its value, under the bytes of its key.
+fn read_keyed_map<'a, K: minicbor::Encode<()> + 'a, V: 'a>(
+    r: &mut Reading,
+    path: &str,
+    entries: impl IntoIterator<Item = (&'a K, &'a V)>,
+    read_key: impl Fn(&mut Reading, &str, &K),
+    read_value: impl Fn(&mut Reading, &str, &V),
+) {
+    for (key, value) in entries {
+        let entry = format!("{path}{{{}}}", cbor_hex(key));
+        read_key(r, &format!("{entry}.key"), key);
+        read_value(r, &format!("{entry}.value"), value);
+    }
+}
+
+/// Adds the leaves of a transaction input at a path.
+fn read_input(r: &mut Reading, path: &str, input: &TransactionInput) {
+    r.cbor(format!("{path}.tx"), &input.transaction_id);
+    r.leaf(format!("{path}.index"), input.index.to_string());
+}
+
+/// Adds the leaves of a rational at a path, its numerator and denominator in lowest terms.
+fn read_ratio(r: &mut Reading, path: &str, ratio: &RationalNumber) {
+    let [numerator, denominator] = lowest_terms(ratio);
+    r.leaf(format!("{path}.numerator"), numerator.to_string());
+    r.leaf(format!("{path}.denominator"), denominator.to_string());
+}
+
+/// Adds the leaves of an anchor at a path.
+fn read_anchor(r: &mut Reading, path: &str, anchor: &Anchor) {
+    r.cbor(format!("{path}.url"), &anchor.url);
+    r.cbor(format!("{path}.hash"), &anchor.content_hash);
+}
+
+/// Adds the leaves of an optional anchor at a path.
+fn read_optional_anchor(r: &mut Reading, path: &str, anchor: &Option<Anchor>) {
+    match anchor {
+        Some(anchor) => read_anchor(r, path, anchor),
+        None => r.leaf(path.to_string(), "null"),
+    }
+}
+
+/// Adds the leaves of a governance action id at a path.
+fn read_action_id(r: &mut Reading, path: &str, id: &GovActionId) {
+    r.cbor(format!("{path}.tx"), &id.transaction_id);
+    r.leaf(format!("{path}.index"), id.action_index.to_string());
+}
+
+/// Adds the leaves of an optional governance action id at a path.
+fn read_previous(r: &mut Reading, path: &str, id: &Option<GovActionId>) {
+    match id {
+        Some(id) => read_action_id(r, path, id),
+        None => r.leaf(path.to_string(), "null"),
+    }
+}
+
+/// Adds the leaves of a delegate representative at a path.
+fn read_drep(r: &mut Reading, path: &str, drep: &DRep) {
+    match drep {
+        DRep::Key(hash) => {
+            r.leaf(format!("{path}.tag"), "key");
+            r.cbor(format!("{path}.hash"), hash);
+        }
+        DRep::Script(hash) => {
+            r.leaf(format!("{path}.tag"), "script");
+            r.cbor(format!("{path}.hash"), hash);
+        }
+        DRep::Abstain => r.leaf(format!("{path}.tag"), "abstain"),
+        DRep::NoConfidence => r.leaf(format!("{path}.tag"), "no_confidence"),
+    }
+}
+
+/// Adds the leaves of a relay at a path.
+fn read_relay(r: &mut Reading, path: &str, relay: &Relay) {
+    let port = |r: &mut Reading, port: &Option<u32>| match port {
+        Some(port) => r.leaf(format!("{path}.port"), port.to_string()),
+        None => r.leaf(format!("{path}.port"), "null"),
+    };
+    match relay {
+        Relay::SingleHostAddr(p, ipv4, ipv6) => {
+            r.leaf(format!("{path}.tag"), "addr");
+            port(r, p);
+            r.optional(format!("{path}.ipv4"), ipv4.as_ref());
+            r.optional(format!("{path}.ipv6"), ipv6.as_ref());
+        }
+        Relay::SingleHostName(p, name) => {
+            r.leaf(format!("{path}.tag"), "name");
+            port(r, p);
+            r.cbor(format!("{path}.dns"), name);
+        }
+        Relay::MultiHostName(name) => {
+            r.leaf(format!("{path}.tag"), "multi");
+            r.cbor(format!("{path}.dns"), name);
+        }
+    }
+}
+
+/// Adds the leaves of a certificate at a path, by the fields the ledger's certificate of that kind holds.
+fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
+    let tag = |r: &mut Reading, tag: &str| r.leaf(format!("{path}.tag"), tag);
+    let cred = |r: &mut Reading, name: &str, cred: &StakeCredential| {
+        read_credential(r, &format!("{path}.{name}"), cred)
+    };
+    let delegatee = |r: &mut Reading, pool: Option<&Hash<28>>, drep: Option<&DRep>| {
+        r.optional(format!("{path}.pool"), pool);
+        match drep {
+            Some(drep) => read_drep(r, &format!("{path}.drep"), drep),
+            None => r.leaf(format!("{path}.drep"), "null"),
+        }
+    };
+    match certificate {
+        Certificate::PoolRegistration {
+            operator,
+            vrf_keyhash,
+            bls_key,
+            pledge,
+            cost,
+            margin,
+            reward_account,
+            pool_owners,
+            relays,
+            pool_metadata,
+        } => {
+            tag(r, "pool_reg");
+            r.cbor(format!("{path}.operator"), operator);
+            r.cbor(format!("{path}.vrf"), vrf_keyhash);
+            match bls_key {
+                Some(Nullable::Some(key)) => {
+                    r.cbor(format!("{path}.bls.key"), &key.bls_pubkey);
+                    r.cbor(format!("{path}.bls.proof"), &key.bls_possession_proof);
+                }
+                _ => r.leaf(format!("{path}.bls"), "null"),
+            }
+            r.cbor(format!("{path}.pledge"), pledge);
+            r.cbor(format!("{path}.cost"), cost);
+            read_ratio(r, &format!("{path}.margin"), margin);
+            r.cbor(format!("{path}.account"), reward_account);
+            r.set(&format!("{path}.owners"), pool_owners);
+            for (i, relay) in relays.iter().enumerate() {
+                read_relay(r, &format!("{path}.relays[{i}]"), relay);
+            }
+            match pool_metadata {
+                Some(metadata) => {
+                    r.cbor(format!("{path}.metadata.url"), &metadata.url);
+                    r.cbor(format!("{path}.metadata.hash"), &metadata.hash);
+                }
+                None => r.leaf(format!("{path}.metadata"), "null"),
+            }
+        }
+        Certificate::PoolRetirement(pool, epoch) => {
+            tag(r, "pool_retire");
+            r.cbor(format!("{path}.pool"), pool);
+            r.cbor(format!("{path}.epoch"), epoch);
+        }
+        Certificate::Reg(credential, deposit) => {
+            tag(r, "reg");
+            cred(r, "cred", credential);
+            r.cbor(format!("{path}.deposit"), deposit);
+        }
+        Certificate::UnReg(credential, refund) => {
+            tag(r, "unreg");
+            cred(r, "cred", credential);
+            r.cbor(format!("{path}.refund"), refund);
+        }
+        Certificate::StakeDelegation(credential, pool) => {
+            tag(r, "deleg");
+            cred(r, "cred", credential);
+            delegatee(r, Some(pool), None);
+        }
+        Certificate::VoteDeleg(credential, drep) => {
+            tag(r, "deleg");
+            cred(r, "cred", credential);
+            delegatee(r, None, Some(drep));
+        }
+        Certificate::StakeVoteDeleg(credential, pool, drep) => {
+            tag(r, "deleg");
+            cred(r, "cred", credential);
+            delegatee(r, Some(pool), Some(drep));
+        }
+        Certificate::StakeRegDeleg(credential, pool, deposit) => {
+            tag(r, "reg_deleg");
+            cred(r, "cred", credential);
+            delegatee(r, Some(pool), None);
+            r.cbor(format!("{path}.deposit"), deposit);
+        }
+        Certificate::VoteRegDeleg(credential, drep, deposit) => {
+            tag(r, "reg_deleg");
+            cred(r, "cred", credential);
+            delegatee(r, None, Some(drep));
+            r.cbor(format!("{path}.deposit"), deposit);
+        }
+        Certificate::StakeVoteRegDeleg(credential, pool, drep, deposit) => {
+            tag(r, "reg_deleg");
+            cred(r, "cred", credential);
+            delegatee(r, Some(pool), Some(drep));
+            r.cbor(format!("{path}.deposit"), deposit);
+        }
+        Certificate::AuthCommitteeHot(cold, hot) => {
+            tag(r, "auth_committee_hot");
+            cred(r, "cold", cold);
+            cred(r, "hot", hot);
+        }
+        Certificate::ResignCommitteeCold(cold, anchor) => {
+            tag(r, "resign_committee_cold");
+            cred(r, "cold", cold);
+            read_optional_anchor(r, &format!("{path}.anchor"), anchor);
+        }
+        Certificate::RegDRepCert(credential, deposit, anchor) => {
+            tag(r, "reg_drep");
+            cred(r, "cred", credential);
+            r.cbor(format!("{path}.deposit"), deposit);
+            read_optional_anchor(r, &format!("{path}.anchor"), anchor);
+        }
+        Certificate::UnRegDRepCert(credential, refund) => {
+            tag(r, "unreg_drep");
+            cred(r, "cred", credential);
+            r.cbor(format!("{path}.refund"), refund);
+        }
+        Certificate::UpdateDRepCert(credential, anchor) => {
+            tag(r, "update_drep");
+            cred(r, "cred", credential);
+            read_optional_anchor(r, &format!("{path}.anchor"), anchor);
+        }
+    }
+}
+
+/// Adds the leaves of a governance action at a path, by the fields the ledger's action of that kind holds.
+fn read_action(r: &mut Reading, path: &str, action: &GovAction) {
+    let tag = |r: &mut Reading, tag: &str| r.leaf(format!("{path}.tag"), tag);
+    let previous =
+        |r: &mut Reading, id: &Option<GovActionId>| read_previous(r, &format!("{path}.prev"), id);
+    match action {
+        GovAction::ParameterChange(prev, update, policy) => {
+            tag(r, "parameter_change");
+            previous(r, prev);
+            read_parameter_update(r, &format!("{path}.update"), update);
+            r.optional(format!("{path}.policy"), policy.as_ref());
+        }
+        GovAction::HardForkInitiation(prev, (major, minor)) => {
+            tag(r, "hard_fork");
+            previous(r, prev);
+            r.cbor(format!("{path}.major"), major);
+            r.leaf(format!("{path}.minor"), minor.to_string());
+        }
+        GovAction::TreasuryWithdrawals(withdrawals, policy) => {
+            tag(r, "treasury_withdrawals");
+            r.map(&format!("{path}.withdrawals"), withdrawals);
+            r.optional(format!("{path}.policy"), policy.as_ref());
+        }
+        GovAction::NoConfidence(prev) => {
+            tag(r, "no_confidence");
+            previous(r, prev);
+        }
+        GovAction::UpdateCommittee(prev, removed, added, threshold) => {
+            tag(r, "update_committee");
+            previous(r, prev);
+            read_keyed(r, &format!("{path}.remove"), removed, read_credential);
+            read_keyed_map(
+                r,
+                &format!("{path}.add"),
+                added,
+                read_credential,
+                |r, path, epoch| r.cbor(path.to_string(), epoch),
+            );
+            read_ratio(r, &format!("{path}.threshold"), threshold);
+        }
+        GovAction::NewConstitution(prev, constitution) => {
+            tag(r, "new_constitution");
+            previous(r, prev);
+            read_anchor(r, &format!("{path}.anchor"), &constitution.anchor);
+            r.optional(
+                format!("{path}.policy"),
+                constitution.guardrail_script.as_ref(),
+            );
+        }
+        GovAction::Information => tag(r, "info"),
+    }
 }
 
 /// Adds the leaves of a proposal procedure at a path.
@@ -3378,22 +3929,39 @@ fn read_proposal(r: &mut Reading, path: &str, proposal: &ProposalProcedure) {
     } = proposal;
     r.cbor(format!("{path}.deposit"), deposit);
     r.cbor(format!("{path}.account"), reward_account);
-    match gov_action {
-        GovAction::TreasuryWithdrawals(withdrawals, policy) => {
-            r.leaf(format!("{path}.action.tag"), "treasury_withdrawals");
-            r.map(&format!("{path}.action.withdrawals"), withdrawals);
-            r.optional(format!("{path}.action.policy"), policy.as_ref());
+    read_action(r, &format!("{path}.action"), gov_action);
+    read_anchor(r, &format!("{path}.anchor"), anchor);
+}
+
+/// Adds the leaves of a voter at a path.
+fn read_voter(r: &mut Reading, path: &str, voter: &Voter) {
+    let (tag, credential) = match voter {
+        Voter::ConstitutionalCommitteeKey(hash) => {
+            ("committee", StakeCredential::AddrKeyhash(*hash))
         }
-        GovAction::UpdateCommittee(previous, removed, added, threshold) => {
-            r.leaf(format!("{path}.action.tag"), "update_committee");
-            r.optional(format!("{path}.action.prev"), previous.as_ref());
-            r.set(&format!("{path}.action.remove"), removed);
-            r.map(&format!("{path}.action.add"), added);
-            r.cbor(format!("{path}.action.threshold"), threshold);
+        Voter::ConstitutionalCommitteeScript(hash) => {
+            ("committee", StakeCredential::ScriptHash(*hash))
         }
-        other => r.cbor(format!("{path}.action"), other),
-    }
-    r.cbor(format!("{path}.anchor"), anchor);
+        Voter::DRepKey(hash) => ("drep", StakeCredential::AddrKeyhash(*hash)),
+        Voter::DRepScript(hash) => ("drep", StakeCredential::ScriptHash(*hash)),
+        Voter::StakePoolKey(hash) => {
+            r.leaf(format!("{path}.tag"), "pool");
+            return r.cbor(format!("{path}.hash"), hash);
+        }
+    };
+    r.leaf(format!("{path}.tag"), tag);
+    read_credential(r, &format!("{path}.cred"), &credential);
+}
+
+/// Adds the leaves of a vote at a path.
+fn read_vote(r: &mut Reading, path: &str, vote: &VotingProcedure) {
+    let choice = match vote.vote {
+        Vote::No => "no",
+        Vote::Yes => "yes",
+        Vote::Abstain => "abstain",
+    };
+    r.leaf(format!("{path}.vote"), choice);
+    read_optional_anchor(r, &format!("{path}.anchor"), &vote.anchor);
 }
 
 /// Reads the fields a transaction body and a sub transaction body both hold.
@@ -3421,10 +3989,12 @@ fn read_shared_body_fields(
     direct_deposits: &Option<DirectDeposits>,
     account_balance_intervals: &Option<AccountBalanceIntervals>,
 ) {
-    r.set(&format!("{path}.inputs"), inputs);
-    r.set(
+    read_keyed(r, &format!("{path}.inputs"), inputs, read_input);
+    read_keyed(
+        r,
         &format!("{path}.reference_inputs"),
         reference_inputs.iter().flatten(),
+        read_input,
     );
     for (i, output) in outputs.iter().enumerate() {
         read_output(r, &format!("{path}.outputs[{i}]"), output);
@@ -3443,7 +4013,9 @@ fn read_shared_body_fields(
         Some(Guards::Credentials(credentials)) => credentials.to_vec(),
         None => vec![],
     };
-    r.list(&format!("{path}.guards"), &guards);
+    for (i, guard) in guards.iter().enumerate() {
+        read_credential(r, &format!("{path}.guards[{i}]"), guard);
+    }
     for (policy, assets) in mint.iter().flatten() {
         r.map(&format!("{path}.mint{{{}}}", cbor_hex(policy)), assets);
     }
@@ -3453,9 +4025,13 @@ fn read_shared_body_fields(
     );
     r.optional(format!("{path}.aux_hash"), auxiliary_data_hash.as_ref());
     r.optional(format!("{path}.network"), network_id.as_ref());
-    for (voter, votes) in voting_procedures.iter().flatten() {
-        r.map(&format!("{path}.votes{{{}}}", cbor_hex(voter)), votes);
-    }
+    read_keyed_map(
+        r,
+        &format!("{path}.votes"),
+        voting_procedures.iter().flatten(),
+        read_voter,
+        |r, path, votes| read_keyed_map(r, path, votes, read_action_id, read_vote),
+    );
     for (i, proposal) in proposal_procedures.iter().flatten().enumerate() {
         read_proposal(r, &format!("{path}.proposals[{i}]"), proposal);
     }
@@ -3464,21 +4040,48 @@ fn read_shared_body_fields(
         Some(donation) => r.cbor(format!("{path}.donation"), donation),
         None => r.cbor(format!("{path}.donation"), &0u64),
     }
-    for (credential, guard) in required_top_level_guards.iter().flatten() {
-        let guard_path = format!("{path}.top_guards{{{}}}", cbor_hex(credential));
-        match guard {
-            Nullable::Some(data) => read_data(r, &guard_path, data),
-            _ => r.leaf(guard_path, "null"),
-        }
-    }
+    read_keyed_map(
+        r,
+        &format!("{path}.top_guards"),
+        required_top_level_guards.iter().flatten(),
+        read_credential,
+        |r, path, guard| match guard {
+            Nullable::Some(data) => read_data(r, path, data),
+            _ => r.leaf(path.to_string(), "null"),
+        },
+    );
     r.map(
         &format!("{path}.deposits"),
         direct_deposits.iter().flatten(),
     );
-    r.map(
+    read_intervals(
+        r,
         &format!("{path}.balance_intervals"),
         account_balance_intervals.iter().flatten(),
     );
+}
+
+/// Adds the leaves of each account balance interval of a map at a path, under the bytes of its account.
+fn read_intervals<'a>(
+    r: &mut Reading,
+    path: &str,
+    intervals: impl IntoIterator<Item = (&'a RewardAccount, &'a AccountBalanceInterval)>,
+) {
+    for (account, interval) in intervals {
+        let path = format!("{path}{{{}}}", cbor_hex(account));
+        let (tag, bounds) = match interval {
+            AccountBalanceInterval::LowerBound(lower) => ("lower", vec![("lower", lower)]),
+            AccountBalanceInterval::UpperBound(upper) => ("upper", vec![("upper", upper)]),
+            AccountBalanceInterval::Bounded(lower, upper) => {
+                ("both", vec![("lower", lower), ("upper", upper)])
+            }
+            AccountBalanceInterval::Exact(coin) => ("exact", vec![("coin", coin)]),
+        };
+        r.leaf(format!("{path}.tag"), tag);
+        for (name, coin) in bounds {
+            r.cbor(format!("{path}.{name}"), coin);
+        }
+    }
 }
 
 /// Adds the leaves of a transaction body at a path.
@@ -3534,7 +4137,12 @@ fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
         account_balance_intervals,
     );
     r.cbor(format!("{path}.fee"), fee);
-    r.set(&format!("{path}.collateral"), collateral.iter().flatten());
+    read_keyed(
+        r,
+        &format!("{path}.collateral"),
+        collateral.iter().flatten(),
+        read_input,
+    );
     match collateral_return {
         Some(output) => read_output(r, &format!("{path}.collateral_return"), output),
         None => r.leaf(format!("{path}.collateral_return"), "null"),
@@ -3565,7 +4173,8 @@ fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
         );
         read_auxiliary_data(r, &format!("{path}.sub_txs[{i}].value.aux"), auxiliary_data);
     }
-    r.map(
+    read_intervals(
+        r,
         &format!("{path}.starting_balance_intervals"),
         starting_account_balance_intervals.iter().flatten(),
     );
@@ -3632,8 +4241,26 @@ fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
         plutus_v3_script,
         plutus_v4_script,
     } = witnesses;
-    r.set(&format!("{path}.vkeys"), vkeywitness.iter().flatten());
-    r.set(&format!("{path}.boots"), bootstrap_witness.iter().flatten());
+    read_keyed(
+        r,
+        &format!("{path}.vkeys"),
+        vkeywitness.iter().flatten(),
+        |r, path, witness| {
+            r.cbor(format!("{path}.vkey"), &witness.vkey);
+            r.cbor(format!("{path}.sig"), &witness.signature);
+        },
+    );
+    read_keyed(
+        r,
+        &format!("{path}.boots"),
+        bootstrap_witness.iter().flatten(),
+        |r, path, witness| {
+            r.cbor(format!("{path}.key"), &witness.public_key);
+            r.cbor(format!("{path}.sig"), &witness.signature);
+            r.cbor(format!("{path}.chain_code"), &witness.chain_code);
+            r.cbor(format!("{path}.attributes"), &witness.attributes);
+        },
+    );
     for script in native_script.iter().flatten() {
         let script_path = format!(
             "{path}.scripts{{{}}}",
@@ -3663,10 +4290,53 @@ fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
         let hash = Hasher::<256>::hash(datum.raw_cbor());
         read_data(r, &format!("{path}.datums{{{}}}", cbor_hex(&hash)), datum);
     }
-    for (key, value) in redeemer.iter().flat_map(|redeemers| redeemers.iter()) {
-        let redeemer_path = format!("{path}.redeemers{{{}}}", cbor_hex(key));
-        read_data(r, &format!("{redeemer_path}.data"), &value.data);
-        r.cbor(format!("{redeemer_path}.units"), &value.ex_units);
+    read_keyed_map(
+        r,
+        &format!("{path}.redeemers"),
+        redeemer.iter().flat_map(|redeemers| redeemers.iter()),
+        |r, path, key| {
+            let tag = match key.tag {
+                RedeemerTag::Spend => "spend",
+                RedeemerTag::Mint => "mint",
+                RedeemerTag::Cert => "cert",
+                RedeemerTag::Reward => "reward",
+                RedeemerTag::Vote => "vote",
+                RedeemerTag::Propose => "propose",
+                RedeemerTag::Guarding => "guard",
+            };
+            r.leaf(format!("{path}.tag"), tag);
+            r.leaf(format!("{path}.index"), key.index.to_string());
+        },
+        |r, path, value| {
+            read_data(r, &format!("{path}.data"), &value.data);
+            r.leaf(format!("{path}.units.mem"), value.ex_units.mem.to_string());
+            r.leaf(
+                format!("{path}.units.steps"),
+                value.ex_units.steps.to_string(),
+            );
+        },
+    );
+}
+
+/// Adds the leaves of a metadata value at a path, a list or a map by its items and any other value whole.
+fn read_metadatum(r: &mut Reading, path: &str, value: &Metadatum) {
+    match value {
+        Metadatum::Array(items) => {
+            r.leaf(format!("{path}.tag"), "list");
+            for (i, item) in items.iter().enumerate() {
+                read_metadatum(r, &format!("{path}.items[{i}]"), item);
+            }
+        }
+        Metadatum::Map(entries) => {
+            r.leaf(format!("{path}.tag"), "map");
+            for (i, (key, value)) in entries.iter().enumerate() {
+                read_metadatum(r, &format!("{path}.entries[{i}][0]"), key);
+                read_metadatum(r, &format!("{path}.entries[{i}][1]"), value);
+            }
+        }
+        Metadatum::Int(int) => r.cbor(path.to_string(), int),
+        Metadatum::Bytes(bytes) => r.cbor(path.to_string(), bytes),
+        Metadatum::Text(text) => r.cbor(path.to_string(), text),
     }
 }
 
@@ -3715,7 +4385,9 @@ fn read_auxiliary_data(r: &mut Reading, path: &str, data: &Nullable<KeepRaw<Auxi
             ],
         ),
     };
-    r.map(&format!("{path}.metadata"), metadata.into_iter().flatten());
+    for (label, value) in metadata.into_iter().flatten() {
+        read_metadatum(r, &format!("{path}.metadata{{{}}}", cbor_hex(label)), value);
+    }
     for (i, script) in native.iter().enumerate() {
         read_native_script(r, &format!("{path}.native[{i}]"), script);
     }
@@ -3799,15 +4471,29 @@ fn read_header(r: &mut Reading, path: &str, header: &Header) {
         operational_cert_kes_period,
     );
     r.cbor(format!("{path}.ocert_sigma"), operational_cert_sigma);
-    r.cbor(format!("{path}.version"), header_version_info);
+    let HeaderVersionInfo {
+        highest_supported_major_version,
+        self_reported_software_tag,
+    } = header_version_info;
+    r.leaf(
+        format!("{path}.version.major"),
+        highest_supported_major_version.to_string(),
+    );
+    r.leaf(
+        format!("{path}.version.tag"),
+        self_reported_software_tag.to_string(),
+    );
     r.leaf(
         format!("{path}.leios_cert"),
         block_body_contains_leios_cert.to_string(),
     );
-    r.optional(
-        format!("{path}.eb"),
-        eb_references_announcement.as_ref().into(),
-    );
+    match Option::<&EbReferencesAnnouncement>::from(eb_references_announcement.as_ref()) {
+        Some(EbReferencesAnnouncement { eb_hash, eb_size }) => {
+            r.cbor(format!("{path}.eb.hash"), eb_hash);
+            r.leaf(format!("{path}.eb.size"), eb_size.to_string());
+        }
+        None => r.leaf(format!("{path}.eb"), "null"),
+    }
     r.cbor(format!("{path}.sig"), body_signature);
 }
 
@@ -3837,7 +4523,7 @@ fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
             read_body(&mut r, "$", &body);
         }
         Some("wits") => read_witnesses(&mut r, "$", &decode_all(bytes)),
-        Some("ppu") => r.cbor("$".to_string(), &decode_all::<ProtocolParamUpdate>(bytes)),
+        Some("ppu") => read_parameter_update(&mut r, "$", &decode_all(bytes)),
         Some("block") => {
             let Block {
                 header,
@@ -3865,10 +4551,13 @@ fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
                     auxiliary_data,
                 );
             }
-            r.optional(
-                "$.leios_cert".to_string(),
-                Option::from(leios_certificate.as_ref()),
-            );
+            match &leios_certificate {
+                Nullable::Some(LeiosCertificate { signers, signature }) => {
+                    r.cbor("$.leios_cert.signers".to_string(), signers);
+                    r.cbor("$.leios_cert.signature".to_string(), signature);
+                }
+                Nullable::Null | Nullable::Undefined => r.leaf("$.leios_cert".to_string(), "null"),
+            }
             r.optional(
                 "$.peras_cert".to_string(),
                 Option::from(peras_certificate.as_ref()),
@@ -3958,7 +4647,12 @@ fn generated_values_read_as_the_ledger_reads_them() {
     let stale = KNOWN_DIFFERENCES
         .iter()
         .filter(|known| !differences.contains(&(known.value, known.path.to_string())))
-        .map(|known| format!("{} {}: {}", known.value, known.path, known.reason))
+        .map(|known| {
+            format!(
+                "{} {}: {}, accepted by {}",
+                known.value, known.path, known.reason, known.accepted_by
+            )
+        })
         .collect::<Vec<_>>();
     assert!(
         stale.is_empty(),

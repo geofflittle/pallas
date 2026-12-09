@@ -100,8 +100,8 @@ a value the ledger's decoder for its kind accepted.
 | --- | --- |
 | ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
 | spec | `dijkstraCDDL`, the Huddle spec of `cardano-ledger-dijkstra` |
-| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
-| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+| producer | the reference writer image tagged `75e56c8bacdb-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:46bd46f3eba753395ae8c48b1e9764733d6edb61742c5676205f21c4a5709d57` |
 
 | file | from | kind | the ledger's reader |
 | --- | --- | --- | --- |
@@ -126,4 +126,8 @@ the ledger's value as lowercase hex, `null` for an absent value, `true` or
 `false` for a flag, or text for the tag of a variant, an integer in decimal or
 the bytes of a Plutus script or Plutus data as hex. A transaction id, a sub
 transaction id, a script hash and a datum hash are the ledger's own. The
-transaction id of a body is at `$.id`.
+transaction id of a body is at `$.id`. A value with fields is read by its
+fields. An element of a set of such values is at `{k}`,
+with `k` its CBOR, and a map with such keys names the key at `{k}.key` and
+the value at `{k}.value`. A protocol parameter update names each field by the
+ledger's parameter name and reads its value as the ledger's Plutus data of it.
