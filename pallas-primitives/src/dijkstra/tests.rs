@@ -1,10 +1,13 @@
 use super::{
-    AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockTransaction,
-    Certificate, CostModels, DRep, DatumOption, EbReferencesAnnouncement, EndorserBlock, GovAction,
-    Guards, Header, HeaderBody, HeaderVersionInfo, MempoolTransaction, NativeScript, NonEmptySet,
-    OperationalCert, PlutusData, ProposalProcedure, ProtocolParamUpdate, RationalNumber, Relay,
-    ScriptRef, Set, SetArm, StakeCredential, SubTransactionBody, TransactionBody,
-    TransactionOutput, Value, Voter, VrfCert, WitnessSet,
+    AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockBody,
+    BlockTransaction, Certificate, Constr, CostModels, DRep, DatumOption, DirectDeposits,
+    EbReferencesAnnouncement, EndorserBlock, GovAction, Guards, Header, HeaderBody,
+    HeaderVersionInfo, LegacyTransactionOutput, MempoolTransaction, Mint, NativeScript, NetworkId,
+    NonEmptySet, OperationalCert, PlutusData, PositiveCoin, PostAlonzoAuxiliaryData,
+    PostAlonzoTransactionOutput, ProposalProcedure, ProtocolParamUpdate, RationalNumber, Relay,
+    RequiredTopLevelGuards, ScriptRef, Set, SetArm, ShelleyMaAuxiliaryData, StakeCredential,
+    SubTransaction, SubTransactionBody, TransactionBody, TransactionInput, TransactionOutput,
+    Value, Voter, VotingProcedures, VrfCert, Withdrawals, WitnessSet,
 };
 use crate::flat_enum::{assert_reads_either_length_form, decode_all};
 use crate::{BigInt, Nonce, NonceVariant};
@@ -2973,5 +2976,993 @@ fn generated_native_scripts_in_indefinite_arrays_decode() {
                     .unwrap()
             )),
         ]
+    );
+}
+
+/// Generated values the ledger read as accepted, named by kind, source and index, provenance in `test_data/dijkstra-generated.md`.
+const LEDGER_READ_VALUES: &[(&str, &str)] = &[
+    (
+        "tx-arb-0",
+        include_str!("../../../test_data/dijkstra-generated/tx-arb-0.hex"),
+    ),
+    (
+        "body-arb-1",
+        include_str!("../../../test_data/dijkstra-generated/body-arb-1.hex"),
+    ),
+    (
+        "body-cddl-plain-1",
+        include_str!("../../../test_data/dijkstra-generated/body-cddl-plain-1.hex"),
+    ),
+    (
+        "wits-arb-0",
+        include_str!("../../../test_data/dijkstra-generated/wits-arb-0.hex"),
+    ),
+    (
+        "wits-cddl-plain-0",
+        include_str!("../../../test_data/dijkstra-generated/wits-cddl-plain-0.hex"),
+    ),
+    (
+        "ppu-arb-0",
+        include_str!("../../../test_data/dijkstra-generated/ppu-arb-0.hex"),
+    ),
+    (
+        "ppu-cddl-plain-0",
+        include_str!("../../../test_data/dijkstra-generated/ppu-cddl-plain-0.hex"),
+    ),
+    (
+        "block-arb-0",
+        include_str!("../../../test_data/dijkstra-generated/block-arb-0.hex"),
+    ),
+    (
+        "block-cddl-plain-0",
+        include_str!("../../../test_data/dijkstra-generated/block-cddl-plain-0.hex"),
+    ),
+    (
+        "eb-arb-0",
+        include_str!("../../../test_data/dijkstra-generated/eb-arb-0.hex"),
+    ),
+    (
+        "eb-cddl-plain-1",
+        include_str!("../../../test_data/dijkstra-generated/eb-cddl-plain-1.hex"),
+    ),
+];
+
+/// A path at which pallas reads a generated value differently from the ledger, and why that is accepted.
+struct KnownDifference {
+    value: &'static str,
+    path: &'static str,
+    reason: &'static str,
+}
+
+/// The accepted differences between pallas's reading of a generated value and the ledger's.
+const KNOWN_DIFFERENCES: &[KnownDifference] = &[KnownDifference {
+    value: "ppu-arb-0",
+    path: "$",
+    reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
+}];
+
+/// Ledger reading paths that pallas-primitives does not compute: the header hash is pallas-traverse's.
+const NOT_READ_HERE: &[&str] = &["$.header.hash"];
+
+/// The ledger's leaves of each generated value, from lines of a value's name, a path and a leaf.
+fn generated_readings(file: &'static str) -> BTreeMap<&'static str, Vec<(String, String)>> {
+    let mut readings = BTreeMap::<_, Vec<_>>::new();
+    for line in file.lines() {
+        let mut fields = line.splitn(3, ' ');
+        let (Some(name), Some(path), Some(leaf)) = (fields.next(), fields.next(), fields.next())
+        else {
+            panic!("a name, a path and a leaf on each line: {line}");
+        };
+        readings
+            .entry(name)
+            .or_default()
+            .push((path.to_string(), leaf.to_string()));
+    }
+    readings
+}
+
+/// The ledger commit `dijkstra-generated.md` gives for the values the ledger read.
+fn generated_readings_commit() -> Option<&'static str> {
+    let generated_md = include_str!("../../../test_data/dijkstra-generated.md");
+    let row = generated_md
+        .lines()
+        .skip_while(|line| *line != "## Values the ledger read")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .find(|line| line.starts_with("| ledger commit |"))?;
+    row.split('`').nth(1)
+}
+
+/// The leaves of a value as pallas reads it, each a path from the root and the leaf as the ledger's reader writes it.
+#[derive(Default)]
+struct Reading(Vec<(String, String)>);
+
+impl Reading {
+    fn leaf(&mut self, path: String, leaf: impl Into<String>) {
+        self.0.push((path, leaf.into()));
+    }
+
+    fn cbor<T: minicbor::Encode<()>>(&mut self, path: String, value: &T) {
+        self.leaf(path, cbor_hex(value));
+    }
+
+    fn optional<T: minicbor::Encode<()>>(&mut self, path: String, value: Option<&T>) {
+        match value {
+            Some(value) => self.cbor(path, value),
+            None => self.leaf(path, "null"),
+        }
+    }
+
+    fn set<'a, T: minicbor::Encode<()> + 'a>(
+        &mut self,
+        path: &str,
+        items: impl IntoIterator<Item = &'a T>,
+    ) {
+        for item in items {
+            self.cbor(format!("{path}[]"), item);
+        }
+    }
+
+    fn list<'a, T: minicbor::Encode<()> + 'a>(
+        &mut self,
+        path: &str,
+        items: impl IntoIterator<Item = &'a T>,
+    ) {
+        for (i, item) in items.into_iter().enumerate() {
+            self.cbor(format!("{path}[{i}]"), item);
+        }
+    }
+
+    fn map<'a, K: minicbor::Encode<()> + 'a, V: minicbor::Encode<()> + 'a>(
+        &mut self,
+        path: &str,
+        entries: impl IntoIterator<Item = (&'a K, &'a V)>,
+    ) {
+        for (key, value) in entries {
+            self.cbor(format!("{path}{{{}}}", cbor_hex(key)), value);
+        }
+    }
+}
+
+/// A natural number of big endian bytes, in decimal.
+fn decimal(bytes: &[u8]) -> String {
+    let mut digits = vec![0u8];
+    for byte in bytes {
+        let mut carry = *byte as u32;
+        for digit in digits.iter_mut() {
+            let value = *digit as u32 * 256 + carry;
+            *digit = (value % 10) as u8;
+            carry = value / 10;
+        }
+        while carry > 0 {
+            digits.push((carry % 10) as u8);
+            carry /= 10;
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&0) {
+        digits.pop();
+    }
+    digits.iter().rev().map(|digit| digit.to_string()).collect()
+}
+
+/// A Plutus integer in decimal.
+fn integer_text(value: &BigInt) -> String {
+    match value {
+        BigInt::Int(int) => i128::from(*int).to_string(),
+        BigInt::BigUInt(bytes) => decimal(bytes),
+        BigInt::BigNInt(bytes) => {
+            let mut plus_one = bytes.to_vec();
+            for byte in plus_one.iter_mut().rev() {
+                let (sum, overflow) = byte.overflowing_add(1);
+                *byte = sum;
+                if !overflow {
+                    break;
+                }
+            }
+            if plus_one.iter().all(|byte| *byte == 0) {
+                plus_one.insert(0, 1);
+            }
+            format!("-{}", decimal(&plus_one))
+        }
+    }
+}
+
+/// The constructor index of a Plutus constructor, from its tag.
+fn constructor_index(tag: u64, any_constructor: Option<u64>) -> u64 {
+    match tag {
+        121..=127 => tag - 121,
+        1280..=1400 => tag - 1280 + 7,
+        _ => any_constructor.unwrap_or_else(|| panic!("constructor tag {tag} holds no index")),
+    }
+}
+
+/// Adds the leaves of Plutus data at a path.
+fn read_data(r: &mut Reading, path: &str, data: &PlutusData) {
+    match data {
+        PlutusData::Constr(Constr {
+            tag,
+            any_constructor,
+            fields,
+        }) => {
+            r.leaf(format!("{path}.tag"), "constr");
+            r.leaf(
+                format!("{path}.ix"),
+                constructor_index(*tag, *any_constructor).to_string(),
+            );
+            for (i, field) in fields.iter().enumerate() {
+                read_data(r, &format!("{path}.fields[{i}]"), field);
+            }
+        }
+        PlutusData::Map(entries) => {
+            r.leaf(format!("{path}.tag"), "map");
+            for (i, (key, value)) in entries.iter().enumerate() {
+                read_data(r, &format!("{path}.entries[{i}][0]"), key);
+                read_data(r, &format!("{path}.entries[{i}][1]"), value);
+            }
+        }
+        PlutusData::Array(items) => {
+            r.leaf(format!("{path}.tag"), "list");
+            for (i, item) in items.iter().enumerate() {
+                read_data(r, &format!("{path}.items[{i}]"), item);
+            }
+        }
+        PlutusData::BigInt(value) => {
+            r.leaf(format!("{path}.tag"), "int");
+            r.leaf(format!("{path}.v"), integer_text(value));
+        }
+        PlutusData::BoundedBytes(bytes) => {
+            r.leaf(format!("{path}.tag"), "bytes");
+            r.leaf(format!("{path}.v"), hex::encode(&**bytes));
+        }
+    }
+}
+
+/// Adds the leaves of a native script at a path.
+fn read_native_script(r: &mut Reading, path: &str, script: &NativeScript) {
+    let scripts = |r: &mut Reading, tag: &str, scripts: &[NativeScript]| {
+        r.leaf(format!("{path}.tag"), tag);
+        for (i, script) in scripts.iter().enumerate() {
+            read_native_script(r, &format!("{path}.scripts[{i}]"), script);
+        }
+    };
+    match script {
+        NativeScript::ScriptPubkey(hash) => {
+            r.leaf(format!("{path}.tag"), "sig");
+            r.cbor(format!("{path}.hash"), hash);
+        }
+        NativeScript::ScriptAll(all) => scripts(r, "all", all),
+        NativeScript::ScriptAny(any) => scripts(r, "any", any),
+        NativeScript::ScriptNOfK(m, of) => {
+            scripts(r, "m_of", of);
+            r.leaf(format!("{path}.m"), m.to_string());
+        }
+        NativeScript::InvalidBefore(slot) => {
+            r.leaf(format!("{path}.tag"), "start");
+            r.cbor(format!("{path}.slot"), slot);
+        }
+        NativeScript::InvalidHereafter(slot) => {
+            r.leaf(format!("{path}.tag"), "expire");
+            r.cbor(format!("{path}.slot"), slot);
+        }
+        NativeScript::ScriptRequireGuard(credential) => {
+            r.leaf(format!("{path}.tag"), "guard");
+            r.cbor(format!("{path}.cred"), credential);
+        }
+    }
+}
+
+/// Adds the leaves of a Plutus script of a version at a path.
+fn read_plutus_script<const VERSION: usize>(r: &mut Reading, path: &str, script: &[u8]) {
+    r.leaf(format!("{path}.tag"), format!("plutus_v{VERSION}"));
+    r.leaf(format!("{path}.bytes"), hex::encode(script));
+}
+
+/// Adds the leaves of an output's reference script at a path.
+fn read_script_ref(r: &mut Reading, path: &str, script: &ScriptRef) {
+    match script {
+        ScriptRef::NativeScript(script) => {
+            r.leaf(format!("{path}.tag"), "native");
+            read_native_script(r, &format!("{path}.script"), script);
+        }
+        ScriptRef::PlutusV1Script(script) => read_plutus_script::<1>(r, path, &script.0),
+        ScriptRef::PlutusV2Script(script) => read_plutus_script::<2>(r, path, &script.0),
+        ScriptRef::PlutusV3Script(script) => read_plutus_script::<3>(r, path, &script.0),
+        ScriptRef::PlutusV4Script(script) => read_plutus_script::<4>(r, path, &script.0),
+    }
+}
+
+/// Adds the leaves of a transaction output at a path.
+fn read_output(r: &mut Reading, path: &str, output: &TransactionOutput) {
+    match output {
+        TransactionOutput::Legacy(output) => {
+            let LegacyTransactionOutput {
+                address,
+                amount,
+                datum_hash,
+            } = &**output;
+            r.cbor(format!("{path}.address"), address);
+            match amount {
+                crate::alonzo::Value::Coin(coin) => r.cbor(format!("{path}.coin"), coin),
+                crate::alonzo::Value::Multiasset(coin, assets) => {
+                    r.cbor(format!("{path}.coin"), coin);
+                    for (policy, assets) in assets {
+                        r.map(&format!("{path}.assets{{{}}}", cbor_hex(policy)), assets);
+                    }
+                }
+            }
+            match datum_hash {
+                Some(hash) => {
+                    r.leaf(format!("{path}.datum.tag"), "hash");
+                    r.cbor(format!("{path}.datum.hash"), hash);
+                }
+                None => r.leaf(format!("{path}.datum"), "null"),
+            }
+            r.leaf(format!("{path}.script"), "null");
+        }
+        TransactionOutput::PostAlonzo(output) => {
+            let PostAlonzoTransactionOutput {
+                address,
+                value,
+                datum_option,
+                script_ref,
+            } = &**output;
+            r.cbor(format!("{path}.address"), address);
+            match value {
+                Value::Coin(coin) => r.cbor(format!("{path}.coin"), coin),
+                Value::Multiasset(coin, assets) => {
+                    r.cbor(format!("{path}.coin"), coin);
+                    for (policy, assets) in assets {
+                        r.map(&format!("{path}.assets{{{}}}", cbor_hex(policy)), assets);
+                    }
+                }
+            }
+            match datum_option.as_deref() {
+                Some(DatumOption::Hash(hash)) => {
+                    r.leaf(format!("{path}.datum.tag"), "hash");
+                    r.cbor(format!("{path}.datum.hash"), hash);
+                }
+                Some(DatumOption::Data(CborWrap(data))) => {
+                    r.leaf(format!("{path}.datum.tag"), "inline");
+                    read_data(r, &format!("{path}.datum.data"), data);
+                }
+                None => r.leaf(format!("{path}.datum"), "null"),
+            }
+            match script_ref {
+                Some(CborWrap(script)) => read_script_ref(r, &format!("{path}.script"), script),
+                None => r.leaf(format!("{path}.script"), "null"),
+            }
+        }
+    }
+}
+
+/// Adds the leaves of a certificate at a path, a pool registration by its fields and any other whole.
+fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
+    let Certificate::PoolRegistration {
+        operator,
+        vrf_keyhash,
+        bls_key,
+        pledge,
+        cost,
+        margin,
+        reward_account,
+        pool_owners,
+        relays,
+        pool_metadata,
+    } = certificate
+    else {
+        return r.cbor(path.to_string(), certificate);
+    };
+    r.leaf(format!("{path}.tag"), "pool_reg");
+    r.cbor(format!("{path}.operator"), operator);
+    r.cbor(format!("{path}.vrf"), vrf_keyhash);
+    match bls_key {
+        Some(Nullable::Some(key)) => r.cbor(format!("{path}.bls"), key),
+        _ => r.leaf(format!("{path}.bls"), "null"),
+    }
+    r.cbor(format!("{path}.pledge"), pledge);
+    r.cbor(format!("{path}.cost"), cost);
+    r.cbor(format!("{path}.margin"), margin);
+    r.cbor(format!("{path}.account"), reward_account);
+    r.set(&format!("{path}.owners"), pool_owners);
+    r.list(&format!("{path}.relays"), relays);
+    r.optional(format!("{path}.metadata"), pool_metadata.as_ref());
+}
+
+/// Adds the leaves of a proposal procedure at a path.
+fn read_proposal(r: &mut Reading, path: &str, proposal: &ProposalProcedure) {
+    let ProposalProcedure {
+        deposit,
+        reward_account,
+        gov_action,
+        anchor,
+    } = proposal;
+    r.cbor(format!("{path}.deposit"), deposit);
+    r.cbor(format!("{path}.account"), reward_account);
+    match gov_action {
+        GovAction::TreasuryWithdrawals(withdrawals, policy) => {
+            r.leaf(format!("{path}.action.tag"), "treasury_withdrawals");
+            r.map(&format!("{path}.action.withdrawals"), withdrawals);
+            r.optional(format!("{path}.action.policy"), policy.as_ref());
+        }
+        GovAction::UpdateCommittee(previous, removed, added, threshold) => {
+            r.leaf(format!("{path}.action.tag"), "update_committee");
+            r.optional(format!("{path}.action.prev"), previous.as_ref());
+            r.set(&format!("{path}.action.remove"), removed);
+            r.map(&format!("{path}.action.add"), added);
+            r.cbor(format!("{path}.action.threshold"), threshold);
+        }
+        other => r.cbor(format!("{path}.action"), other),
+    }
+    r.cbor(format!("{path}.anchor"), anchor);
+}
+
+/// Reads the fields a transaction body and a sub transaction body both hold.
+#[allow(clippy::too_many_arguments)]
+fn read_shared_body_fields(
+    r: &mut Reading,
+    path: &str,
+    inputs: &Set<TransactionInput>,
+    reference_inputs: &Option<NonEmptySet<TransactionInput>>,
+    outputs: &[TransactionOutput],
+    certificates: &Option<NonEmptySet<Certificate>>,
+    withdrawals: &Option<Withdrawals>,
+    ttl: &Option<u64>,
+    validity_interval_start: &Option<u64>,
+    guards: &Option<Guards>,
+    mint: &Option<Mint>,
+    script_data_hash: &Option<Hash<32>>,
+    auxiliary_data_hash: &Option<Hash<32>>,
+    network_id: &Option<NetworkId>,
+    voting_procedures: &Option<VotingProcedures>,
+    proposal_procedures: &Option<NonEmptySet<ProposalProcedure>>,
+    treasury_value: &Option<u64>,
+    donation: &Option<PositiveCoin>,
+    required_top_level_guards: &Option<RequiredTopLevelGuards>,
+    direct_deposits: &Option<DirectDeposits>,
+    account_balance_intervals: &Option<AccountBalanceIntervals>,
+) {
+    r.set(&format!("{path}.inputs"), inputs);
+    r.set(
+        &format!("{path}.reference_inputs"),
+        reference_inputs.iter().flatten(),
+    );
+    for (i, output) in outputs.iter().enumerate() {
+        read_output(r, &format!("{path}.outputs[{i}]"), output);
+    }
+    for (i, certificate) in certificates.iter().flatten().enumerate() {
+        read_certificate(r, &format!("{path}.certs[{i}]"), certificate);
+    }
+    r.map(&format!("{path}.withdrawals"), withdrawals.iter().flatten());
+    r.optional(format!("{path}.ttl"), ttl.as_ref());
+    r.optional(format!("{path}.start"), validity_interval_start.as_ref());
+    let guards: Vec<StakeCredential> = match guards {
+        Some(Guards::AddrKeyhashes(hashes)) => hashes
+            .iter()
+            .map(|hash| StakeCredential::AddrKeyhash(*hash))
+            .collect(),
+        Some(Guards::Credentials(credentials)) => credentials.to_vec(),
+        None => vec![],
+    };
+    r.list(&format!("{path}.guards"), &guards);
+    for (policy, assets) in mint.iter().flatten() {
+        r.map(&format!("{path}.mint{{{}}}", cbor_hex(policy)), assets);
+    }
+    r.optional(
+        format!("{path}.script_data_hash"),
+        script_data_hash.as_ref(),
+    );
+    r.optional(format!("{path}.aux_hash"), auxiliary_data_hash.as_ref());
+    r.optional(format!("{path}.network"), network_id.as_ref());
+    for (voter, votes) in voting_procedures.iter().flatten() {
+        r.map(&format!("{path}.votes{{{}}}", cbor_hex(voter)), votes);
+    }
+    for (i, proposal) in proposal_procedures.iter().flatten().enumerate() {
+        read_proposal(r, &format!("{path}.proposals[{i}]"), proposal);
+    }
+    r.optional(format!("{path}.treasury"), treasury_value.as_ref());
+    match donation {
+        Some(donation) => r.cbor(format!("{path}.donation"), donation),
+        None => r.cbor(format!("{path}.donation"), &0u64),
+    }
+    for (credential, guard) in required_top_level_guards.iter().flatten() {
+        let guard_path = format!("{path}.top_guards{{{}}}", cbor_hex(credential));
+        match guard {
+            Nullable::Some(data) => read_data(r, &guard_path, data),
+            _ => r.leaf(guard_path, "null"),
+        }
+    }
+    r.map(
+        &format!("{path}.deposits"),
+        direct_deposits.iter().flatten(),
+    );
+    r.map(
+        &format!("{path}.balance_intervals"),
+        account_balance_intervals.iter().flatten(),
+    );
+}
+
+/// Adds the leaves of a transaction body at a path.
+fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
+    let TransactionBody {
+        inputs,
+        outputs,
+        fee,
+        ttl,
+        certificates,
+        withdrawals,
+        auxiliary_data_hash,
+        validity_interval_start,
+        mint,
+        script_data_hash,
+        collateral,
+        guards,
+        network_id,
+        collateral_return,
+        total_collateral,
+        reference_inputs,
+        voting_procedures,
+        proposal_procedures,
+        treasury_value,
+        donation,
+        sub_transactions,
+        required_top_level_guards,
+        direct_deposits,
+        account_balance_intervals,
+        starting_account_balance_intervals,
+    } = body;
+    read_shared_body_fields(
+        r,
+        path,
+        inputs,
+        reference_inputs,
+        outputs,
+        certificates,
+        withdrawals,
+        ttl,
+        validity_interval_start,
+        guards,
+        mint,
+        script_data_hash,
+        auxiliary_data_hash,
+        network_id,
+        voting_procedures,
+        proposal_procedures,
+        treasury_value,
+        donation,
+        required_top_level_guards,
+        direct_deposits,
+        account_balance_intervals,
+    );
+    r.cbor(format!("{path}.fee"), fee);
+    r.set(&format!("{path}.collateral"), collateral.iter().flatten());
+    match collateral_return {
+        Some(output) => read_output(r, &format!("{path}.collateral_return"), output),
+        None => r.leaf(format!("{path}.collateral_return"), "null"),
+    }
+    r.optional(
+        format!("{path}.total_collateral"),
+        total_collateral.as_ref(),
+    );
+    for (i, sub) in sub_transactions.iter().flatten().enumerate() {
+        let SubTransaction {
+            sub_transaction_body,
+            transaction_witness_set,
+            auxiliary_data,
+        } = sub;
+        r.cbor(
+            format!("{path}.sub_txs[{i}].key"),
+            &Hasher::<256>::hash(sub_transaction_body.raw_cbor()),
+        );
+        read_sub_body(
+            r,
+            &format!("{path}.sub_txs[{i}].value.body"),
+            sub_transaction_body,
+        );
+        read_witnesses(
+            r,
+            &format!("{path}.sub_txs[{i}].value.wits"),
+            transaction_witness_set,
+        );
+        read_auxiliary_data(r, &format!("{path}.sub_txs[{i}].value.aux"), auxiliary_data);
+    }
+    r.map(
+        &format!("{path}.starting_balance_intervals"),
+        starting_account_balance_intervals.iter().flatten(),
+    );
+}
+
+/// Adds the leaves of a sub transaction body at a path.
+fn read_sub_body(r: &mut Reading, path: &str, body: &SubTransactionBody) {
+    let SubTransactionBody {
+        inputs,
+        outputs,
+        ttl,
+        certificates,
+        withdrawals,
+        auxiliary_data_hash,
+        validity_interval_start,
+        mint,
+        script_data_hash,
+        guards,
+        network_id,
+        reference_inputs,
+        voting_procedures,
+        proposal_procedures,
+        treasury_value,
+        donation,
+        required_top_level_guards,
+        direct_deposits,
+        account_balance_intervals,
+    } = body;
+    read_shared_body_fields(
+        r,
+        path,
+        inputs,
+        reference_inputs,
+        outputs,
+        certificates,
+        withdrawals,
+        ttl,
+        validity_interval_start,
+        guards,
+        mint,
+        script_data_hash,
+        auxiliary_data_hash,
+        network_id,
+        voting_procedures,
+        proposal_procedures,
+        treasury_value,
+        donation,
+        required_top_level_guards,
+        direct_deposits,
+        account_balance_intervals,
+    );
+}
+
+/// Adds the leaves of a witness set at a path.
+fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
+    let WitnessSet {
+        vkeywitness,
+        native_script,
+        bootstrap_witness,
+        plutus_v1_script,
+        plutus_data,
+        redeemer,
+        plutus_v2_script,
+        plutus_v3_script,
+        plutus_v4_script,
+    } = witnesses;
+    r.set(&format!("{path}.vkeys"), vkeywitness.iter().flatten());
+    r.set(&format!("{path}.boots"), bootstrap_witness.iter().flatten());
+    for script in native_script.iter().flatten() {
+        let script_path = format!(
+            "{path}.scripts{{{}}}",
+            cbor_hex(&Hasher::<224>::hash_tagged(script.raw_cbor(), 0))
+        );
+        r.leaf(format!("{script_path}.tag"), "native");
+        read_native_script(r, &format!("{script_path}.script"), script);
+    }
+    let plutus_path = |hash: Hash<28>| format!("{path}.scripts{{{}}}", cbor_hex(&hash));
+    for script in plutus_v1_script.iter().flatten() {
+        let hash = Hasher::<224>::hash_tagged(&script.0, 1);
+        read_plutus_script::<1>(r, &plutus_path(hash), &script.0);
+    }
+    for script in plutus_v2_script.iter().flatten() {
+        let hash = Hasher::<224>::hash_tagged(&script.0, 2);
+        read_plutus_script::<2>(r, &plutus_path(hash), &script.0);
+    }
+    for script in plutus_v3_script.iter().flatten() {
+        let hash = Hasher::<224>::hash_tagged(&script.0, 3);
+        read_plutus_script::<3>(r, &plutus_path(hash), &script.0);
+    }
+    for script in plutus_v4_script.iter().flatten() {
+        let hash = Hasher::<224>::hash_tagged(&script.0, 4);
+        read_plutus_script::<4>(r, &plutus_path(hash), &script.0);
+    }
+    for datum in plutus_data.iter().flat_map(|data| data.iter()) {
+        let hash = Hasher::<256>::hash(datum.raw_cbor());
+        read_data(r, &format!("{path}.datums{{{}}}", cbor_hex(&hash)), datum);
+    }
+    for (key, value) in redeemer.iter().flat_map(|redeemers| redeemers.iter()) {
+        let redeemer_path = format!("{path}.redeemers{{{}}}", cbor_hex(key));
+        read_data(r, &format!("{redeemer_path}.data"), &value.data);
+        r.cbor(format!("{redeemer_path}.units"), &value.ex_units);
+    }
+}
+
+/// Adds the leaves of auxiliary data at a path.
+fn read_auxiliary_data(r: &mut Reading, path: &str, data: &Nullable<KeepRaw<AuxiliaryData>>) {
+    let Nullable::Some(data) = data else {
+        return r.leaf(path.to_string(), "null");
+    };
+    let (metadata, native, plutus): (_, &[NativeScript], [(&str, Vec<&Bytes>); 4]) = match &**data {
+        AuxiliaryData::Shelley(metadata) => (Some(metadata), &[], Default::default()),
+        AuxiliaryData::ShelleyMa(ShelleyMaAuxiliaryData {
+            transaction_metadata,
+            auxiliary_scripts,
+        }) => (
+            Some(transaction_metadata),
+            auxiliary_scripts.as_deref().unwrap_or_default(),
+            Default::default(),
+        ),
+        AuxiliaryData::PostAlonzo(PostAlonzoAuxiliaryData {
+            metadata,
+            native_scripts,
+            plutus_v1_scripts,
+            plutus_v2_scripts,
+            plutus_v3_scripts,
+            plutus_v4_scripts,
+        }) => (
+            metadata.as_ref(),
+            native_scripts.as_deref().unwrap_or_default(),
+            [
+                (
+                    "plutus_v1",
+                    plutus_v1_scripts.iter().flatten().map(|s| &s.0).collect(),
+                ),
+                (
+                    "plutus_v2",
+                    plutus_v2_scripts.iter().flatten().map(|s| &s.0).collect(),
+                ),
+                (
+                    "plutus_v3",
+                    plutus_v3_scripts.iter().flatten().map(|s| &s.0).collect(),
+                ),
+                (
+                    "plutus_v4",
+                    plutus_v4_scripts.iter().flatten().map(|s| &s.0).collect(),
+                ),
+            ],
+        ),
+    };
+    r.map(&format!("{path}.metadata"), metadata.into_iter().flatten());
+    for (i, script) in native.iter().enumerate() {
+        read_native_script(r, &format!("{path}.native[{i}]"), script);
+    }
+    for (language, scripts) in plutus {
+        for (i, script) in scripts.into_iter().enumerate() {
+            r.leaf(
+                format!("{path}.plutus{{{language}}}[{i}]"),
+                hex::encode(&**script),
+            );
+        }
+    }
+}
+
+/// Adds the leaves of a transaction at a path.
+fn read_transaction(
+    r: &mut Reading,
+    path: &str,
+    body: &KeepRaw<TransactionBody>,
+    witnesses: &WitnessSet,
+    valid: bool,
+    auxiliary_data: &Nullable<KeepRaw<AuxiliaryData>>,
+) {
+    r.cbor(format!("{path}.id"), &Hasher::<256>::hash(body.raw_cbor()));
+    read_body(r, &format!("{path}.body"), body);
+    read_witnesses(r, &format!("{path}.wits"), witnesses);
+    r.leaf(format!("{path}.valid"), valid.to_string());
+    read_auxiliary_data(r, &format!("{path}.aux"), auxiliary_data);
+}
+
+/// Adds the leaves of a block header at a path, all but its hash.
+fn read_header(r: &mut Reading, path: &str, header: &Header) {
+    let Header {
+        header_body,
+        body_signature,
+    } = header;
+    let HeaderBody {
+        block_number,
+        slot,
+        prev_hash,
+        issuer_vkey,
+        vrf_vkey,
+        vrf_result: VrfCert(vrf_output, vrf_proof),
+        block_body_size,
+        block_body_hash,
+        operational_cert:
+            OperationalCert {
+                operational_cert_hot_vkey,
+                operational_cert_sequence_number,
+                operational_cert_kes_period,
+                operational_cert_sigma,
+            },
+        header_version_info,
+        block_body_contains_leios_cert,
+        eb_references_announcement,
+    } = &**header_body;
+    r.cbor(format!("{path}.block_no"), block_number);
+    r.cbor(format!("{path}.slot"), slot);
+    r.cbor(format!("{path}.prev"), prev_hash);
+    r.cbor(format!("{path}.issuer_vk"), issuer_vkey);
+    r.cbor(format!("{path}.vrf_vk"), vrf_vkey);
+    r.cbor(format!("{path}.vrf_output"), vrf_output);
+    r.cbor(format!("{path}.vrf_proof"), vrf_proof);
+    let leader_output: [u8; 32] = header_body
+        .leader_vrf_output()
+        .try_into()
+        .unwrap_or_else(|output: Vec<u8>| panic!("leader_vrf_output() of {} bytes", output.len()));
+    r.cbor(
+        format!("{path}.leader_value"),
+        &leader_value(&leader_output),
+    );
+    r.cbor(
+        format!("{path}.nonce_value"),
+        &nonce_value(&header_body.nonce_vrf_output()),
+    );
+    r.cbor(format!("{path}.body_size"), block_body_size);
+    r.cbor(format!("{path}.body_hash"), block_body_hash);
+    r.cbor(format!("{path}.ocert_hot_vk"), operational_cert_hot_vkey);
+    r.cbor(format!("{path}.ocert_n"), operational_cert_sequence_number);
+    r.cbor(
+        format!("{path}.ocert_kes_period"),
+        operational_cert_kes_period,
+    );
+    r.cbor(format!("{path}.ocert_sigma"), operational_cert_sigma);
+    r.cbor(format!("{path}.version"), header_version_info);
+    r.leaf(
+        format!("{path}.leios_cert"),
+        block_body_contains_leios_cert.to_string(),
+    );
+    r.optional(
+        format!("{path}.eb"),
+        eb_references_announcement.as_ref().into(),
+    );
+    r.cbor(format!("{path}.sig"), body_signature);
+}
+
+/// The leaves of a generated value as pallas reads it, by the kind its name starts with.
+fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
+    let mut r = Reading::default();
+    match name.split('-').next() {
+        Some("tx") => {
+            let BlockTransaction {
+                transaction_body,
+                transaction_witness_set,
+                auxiliary_data,
+                success,
+            } = decode_all(bytes);
+            read_transaction(
+                &mut r,
+                "$",
+                &transaction_body,
+                &transaction_witness_set,
+                success,
+                &auxiliary_data,
+            );
+        }
+        Some("body") => {
+            let body: KeepRaw<TransactionBody> = decode_all(bytes);
+            r.cbor("$.id".to_string(), &Hasher::<256>::hash(body.raw_cbor()));
+            read_body(&mut r, "$", &body);
+        }
+        Some("wits") => read_witnesses(&mut r, "$", &decode_all(bytes)),
+        Some("ppu") => r.cbor("$".to_string(), &decode_all::<ProtocolParamUpdate>(bytes)),
+        Some("block") => {
+            let Block {
+                header,
+                block_body:
+                    BlockBody {
+                        transactions,
+                        leios_certificate,
+                        peras_certificate,
+                    },
+            } = decode_all(bytes);
+            read_header(&mut r, "$.header", &header);
+            for (i, transaction) in transactions.iter().enumerate() {
+                let BlockTransaction {
+                    transaction_body,
+                    transaction_witness_set,
+                    auxiliary_data,
+                    success,
+                } = transaction;
+                read_transaction(
+                    &mut r,
+                    &format!("$.txs[{i}]"),
+                    transaction_body,
+                    transaction_witness_set,
+                    *success,
+                    auxiliary_data,
+                );
+            }
+            r.optional(
+                "$.leios_cert".to_string(),
+                Option::from(leios_certificate.as_ref()),
+            );
+            r.optional(
+                "$.peras_cert".to_string(),
+                Option::from(peras_certificate.as_ref()),
+            );
+        }
+        Some("eb") => {
+            let block: EndorserBlock = decode_all(bytes);
+            for (i, (hash, size)) in block.iter().enumerate() {
+                r.cbor(format!("$[{i}].key"), hash);
+                r.cbor(format!("$[{i}].value"), size);
+            }
+        }
+        _ => panic!("{name} names no kind of generated value"),
+    }
+    r
+}
+
+/// The values at each path of a reading, sorted, by path.
+fn values_by_path<'a>(
+    leaves: impl IntoIterator<Item = &'a (String, String)>,
+) -> BTreeMap<&'a str, Vec<&'a str>> {
+    let mut by_path = BTreeMap::<_, Vec<_>>::new();
+    for (path, leaf) in leaves {
+        by_path
+            .entry(path.as_str())
+            .or_default()
+            .push(leaf.as_str());
+    }
+    for values in by_path.values_mut() {
+        values.sort();
+    }
+    by_path
+}
+
+#[test]
+fn generated_values_read_as_the_ledger_reads_them() {
+    assert_eq!(
+        generated_readings_commit(),
+        copied_from(DEFS_CDDL),
+        "the generated values were read at another ledger commit than the one defs.cddl names"
+    );
+    let readings = generated_readings(include_str!(
+        "../../../test_data/dijkstra-generated-readings.txt"
+    ));
+    assert_eq!(
+        readings.keys().copied().collect::<BTreeSet<_>>(),
+        LEDGER_READ_VALUES
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<BTreeSet<_>>(),
+        "a reading for each generated value"
+    );
+
+    let mut differences = BTreeSet::new();
+    let mut unexplained = vec![];
+    for (name, value_hex) in LEDGER_READ_VALUES {
+        let pallas = pallas_reading(name, generated(value_hex));
+        let ledger = values_by_path(
+            readings[name]
+                .iter()
+                .filter(|(path, _)| !NOT_READ_HERE.contains(&path.as_str())),
+        );
+        let pallas = values_by_path(&pallas.0);
+        let paths = ledger.keys().chain(pallas.keys()).collect::<BTreeSet<_>>();
+        for path in paths {
+            let (ledger, pallas) = (ledger.get(path), pallas.get(path));
+            if ledger == pallas {
+                continue;
+            }
+            differences.insert((*name, path.to_string()));
+            if !KNOWN_DIFFERENCES
+                .iter()
+                .any(|known| known.value == *name && known.path == *path)
+            {
+                unexplained.push(format!(
+                    "{name} {path}: the ledger reads {ledger:?}, pallas reads {pallas:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        unexplained.is_empty(),
+        "pallas reads these generated values differently from the ledger:\n{}",
+        unexplained.join("\n")
+    );
+
+    let stale = KNOWN_DIFFERENCES
+        .iter()
+        .filter(|known| !differences.contains(&(known.value, known.path.to_string())))
+        .map(|known| format!("{} {}: {}", known.value, known.path, known.reason))
+        .collect::<Vec<_>>();
+    assert!(
+        stale.is_empty(),
+        "these known differences no longer show, so remove them:\n{}",
+        stale.join("\n")
     );
 }

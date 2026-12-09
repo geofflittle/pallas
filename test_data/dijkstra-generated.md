@@ -86,3 +86,44 @@ The ledger read its header version info as highest supported major version
 1004951745 and software tag 3942894501. It reads the same values when the
 version info is written as an indefinite array, and refuses the block when
 either field is 2^32.
+
+## Values the ledger read
+
+Whole generated values, each named by its kind, its source and its index.
+Source `arb` is a value of the ledger's own `Arbitrary` instance for the kind,
+written by the ledger's encoder. Source `cddl-plain` is a value cuddle drew
+from the ledger's CDDL with definite lengths only. Value `i` of a source was
+drawn from QuickCheck seed `1 + i` at size `1 + i mod 10`. Every file below is
+a value the ledger's decoder for its kind accepted.
+
+| | |
+| --- | --- |
+| ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
+| spec | `dijkstraCDDL`, the Huddle spec of `cardano-ledger-dijkstra` |
+| producer | the reference writer image tagged `0328738c8e32-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| image digest | `sha256:b63102fd278115783ec42a2c987375c8d1e6b6bdb929191d2ba8ec8bc134a018` |
+
+| file | from | kind | the ledger's reader |
+| --- | --- | --- | --- |
+| tx-arb-0.hex | tx, arb, 0 | transaction as a block body holds it | `Tx TopTx DijkstraEra` |
+| body-arb-1.hex | body, arb, 1 | transaction body | `TxBody TopTx DijkstraEra` |
+| body-cddl-plain-1.hex | body, cddl-plain, 1 | transaction body | `TxBody TopTx DijkstraEra` |
+| wits-arb-0.hex | wits, arb, 0 | witness set | `TxWits DijkstraEra` |
+| wits-cddl-plain-0.hex | wits, cddl-plain, 0 | witness set | `TxWits DijkstraEra` |
+| ppu-arb-0.hex | ppu, arb, 0 | protocol parameter update | `PParamsUpdate DijkstraEra` |
+| ppu-cddl-plain-0.hex | ppu, cddl-plain, 0 | protocol parameter update | `PParamsUpdate DijkstraEra` |
+| block-arb-0.hex | block, arb, 0 | block | `Block (Leios.Header StandardCrypto) DijkstraEra` |
+| block-cddl-plain-0.hex | block, cddl-plain, 0 | block | `Block (Leios.Header StandardCrypto) DijkstraEra` |
+| eb-arb-0.hex | eb, arb, 0 | endorser block | `EbReferences DijkstraEra` |
+| eb-cddl-plain-1.hex | eb, cddl-plain, 1 | endorser block | `EbReferences DijkstraEra` |
+
+`dijkstra-generated-readings.txt` holds the ledger's reading of each value,
+one line per leaf: the value's name, the leaf's path and the leaf. A path
+starts at `$` and names a field as `.field`, an element of a list or ordered
+set as `[i]`, an element of an unordered set as `[]`, and the entry of a map
+key as `{k}`, with `k` the key's CBOR as lowercase hex. A leaf is the CBOR of
+the ledger's value as lowercase hex, `null` for an absent value, `true` or
+`false` for a flag, or text for the tag of a variant, an integer in decimal or
+the bytes of a Plutus script or Plutus data as hex. A transaction id, a sub
+transaction id, a script hash and a datum hash are the ledger's own. The
+transaction id of a body is at `$.id`.
