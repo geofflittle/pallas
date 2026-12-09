@@ -2980,54 +2980,6 @@ fn generated_native_scripts_in_indefinite_arrays_decode() {
     );
 }
 
-/// Generated values the ledger read as accepted, named by kind, source and index, provenance in `test_data/dijkstra-generated.md`.
-const LEDGER_READ_VALUES: &[(&str, &str)] = &[
-    (
-        "tx-arb-0",
-        include_str!("../../../test_data/dijkstra-generated/tx-arb-0.hex"),
-    ),
-    (
-        "body-arb-1",
-        include_str!("../../../test_data/dijkstra-generated/body-arb-1.hex"),
-    ),
-    (
-        "body-cddl-plain-1",
-        include_str!("../../../test_data/dijkstra-generated/body-cddl-plain-1.hex"),
-    ),
-    (
-        "wits-arb-0",
-        include_str!("../../../test_data/dijkstra-generated/wits-arb-0.hex"),
-    ),
-    (
-        "wits-cddl-plain-0",
-        include_str!("../../../test_data/dijkstra-generated/wits-cddl-plain-0.hex"),
-    ),
-    (
-        "ppu-arb-0",
-        include_str!("../../../test_data/dijkstra-generated/ppu-arb-0.hex"),
-    ),
-    (
-        "ppu-cddl-plain-0",
-        include_str!("../../../test_data/dijkstra-generated/ppu-cddl-plain-0.hex"),
-    ),
-    (
-        "block-arb-0",
-        include_str!("../../../test_data/dijkstra-generated/block-arb-0.hex"),
-    ),
-    (
-        "block-cddl-plain-0",
-        include_str!("../../../test_data/dijkstra-generated/block-cddl-plain-0.hex"),
-    ),
-    (
-        "eb-arb-0",
-        include_str!("../../../test_data/dijkstra-generated/eb-arb-0.hex"),
-    ),
-    (
-        "eb-cddl-plain-1",
-        include_str!("../../../test_data/dijkstra-generated/eb-cddl-plain-1.hex"),
-    ),
-];
-
 /// A path at which pallas reads a generated value differently from the ledger, and why that is accepted.
 struct KnownDifference {
     value: &'static str,
@@ -3039,24 +2991,138 @@ struct KnownDifference {
 /// The accepted differences between pallas's reading of a generated value and the ledger's.
 const KNOWN_DIFFERENCES: &[KnownDifference] = &[];
 
-/// Ledger reading paths that pallas-primitives does not compute: the header hash is pallas-traverse's.
-const NOT_READ_HERE: &[&str] = &["$.header.hash"];
+const _: () = {
+    let mut i = 0;
+    while i < KNOWN_DIFFERENCES.len() {
+        let known = &KNOWN_DIFFERENCES[i];
+        assert!(
+            !known.reason.is_empty() && !known.accepted_by.is_empty(),
+            "a known difference names its reason and what accepted it"
+        );
+        i += 1;
+    }
+};
 
-/// The ledger's leaves of each generated value, from lines of a value's name, a path and a leaf.
-fn generated_readings(file: &'static str) -> BTreeMap<&'static str, Vec<(String, String)>> {
+/// Ledger reading paths whose value pallas-primitives does not compute.
+const UNCOMPUTED_PATHS: &[&str] = &["$.header.hash"];
+
+/// Each generated value the ledger accepted, by name, from lines of a name and the value as hex.
+fn generated_values(file: &'static str) -> BTreeMap<&'static str, &'static str> {
+    file.lines()
+        .map(|line| {
+            line.split_once(' ')
+                .unwrap_or_else(|| panic!("a name and a value on each line: {line}"))
+        })
+        .collect()
+}
+
+/// The ledger's leaves of each generated value, from lines of a value's name, a path, a leaf's kind and the leaf.
+fn generated_readings(file: &'static str) -> BTreeMap<&'static str, Vec<(String, Primitive)>> {
     let mut readings = BTreeMap::<_, Vec<_>>::new();
     for line in file.lines() {
-        let mut fields = line.splitn(3, ' ');
-        let (Some(name), Some(path), Some(leaf)) = (fields.next(), fields.next(), fields.next())
+        let mut fields = line.splitn(4, ' ');
+        let (Some(name), Some(path), Some(kind)) = (fields.next(), fields.next(), fields.next())
         else {
-            panic!("a name, a path and a leaf on each line: {line}");
+            panic!("a name, a path and a leaf's kind on each line: {line}");
         };
-        readings
-            .entry(name)
-            .or_default()
-            .push((path.to_string(), leaf.to_string()));
+        let path = ledger_path(path);
+        let leaves = readings.entry(name).or_default();
+        match (kind, fields.next()) {
+            ("cbor", Some(leaf)) => {
+                let bytes = hex::decode(leaf).unwrap();
+                let mut d = minicbor::Decoder::new(&bytes);
+                cbor_leaves(leaves, &path, &mut d);
+                assert_eq!(d.position(), bytes.len(), "one CBOR item at {line}");
+            }
+            ("text", Some(leaf)) => leaves.push((path, Primitive::Text(leaf.to_string()))),
+            ("bool", Some("true")) => leaves.push((path, Primitive::Bool(true))),
+            ("bool", Some("false")) => leaves.push((path, Primitive::Bool(false))),
+            ("null", None) => leaves.push((path, Primitive::Absent)),
+            _ => panic!("a leaf of no known kind: {line}"),
+        }
     }
     readings
+}
+
+/// A ledger reading path with each map key written as its primitive, or marked as composite.
+fn ledger_path(path: &str) -> String {
+    let mut written = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('{') {
+        let end = start + rest[start..].find('}').unwrap();
+        written.push_str(&rest[..start]);
+        let key = &rest[start + 1..end];
+        if let Some(text) = key.strip_prefix('"').and_then(|key| key.strip_suffix('"')) {
+            written.push_str(&format!("{{{}}}", Primitive::Text(text.to_string())));
+        } else {
+            let bytes = hex::decode(key).unwrap();
+            let mut leaves = vec![];
+            cbor_leaves(&mut leaves, "", &mut minicbor::Decoder::new(&bytes));
+            match leaves.as_slice() {
+                [(at, primitive)] if at.is_empty() => written.push_str(&format!("{{{primitive}}}")),
+                _ => written.push_str(&format!("{{*{key}}}")),
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    written.push_str(rest);
+    written
+}
+
+/// Adds the primitives of one CBOR item at a path, an array's items at `[i]` below it.
+fn cbor_leaves(leaves: &mut Vec<(String, Primitive)>, path: &str, d: &mut minicbor::Decoder) {
+    use minicbor::data::Type;
+    let primitive = match d.datatype().unwrap() {
+        Type::Bool => Primitive::Bool(d.bool().unwrap()),
+        Type::Null | Type::Undefined => {
+            d.skip().unwrap();
+            Primitive::Absent
+        }
+        Type::U8
+        | Type::U16
+        | Type::U32
+        | Type::U64
+        | Type::I8
+        | Type::I16
+        | Type::I32
+        | Type::I64
+        | Type::Int => Primitive::Int(i128::from(d.int().unwrap()).to_string()),
+        Type::Bytes | Type::BytesIndef => Primitive::Bytes(cbor_bytes(d)),
+        Type::String | Type::StringIndef => {
+            Primitive::Text(d.str_iter().unwrap().map(Result::unwrap).collect())
+        }
+        Type::Tag => match d.tag().unwrap().as_u64() {
+            2 => Primitive::Int(decimal(&cbor_bytes(d))),
+            3 => Primitive::Int(negative_decimal(&cbor_bytes(d))),
+            tag => panic!("a ledger leaf at {path} under CBOR tag {tag}"),
+        },
+        Type::Array | Type::ArrayIndef => {
+            let length = d.array().unwrap();
+            let mut i = 0;
+            while match length {
+                Some(length) => i < length,
+                None => d.datatype().unwrap() != Type::Break,
+            } {
+                cbor_leaves(leaves, &format!("{path}[{i}]"), d);
+                i += 1;
+            }
+            if length.is_none() {
+                d.set_position(d.position() + 1);
+            }
+            return;
+        }
+        other => panic!("a ledger leaf at {path} of CBOR type {other}"),
+    };
+    leaves.push((path.to_string(), primitive));
+}
+
+/// The bytes of a CBOR byte string, its chunks joined.
+fn cbor_bytes(d: &mut minicbor::Decoder) -> Vec<u8> {
+    d.bytes_iter()
+        .unwrap()
+        .flat_map(Result::unwrap)
+        .copied()
+        .collect()
 }
 
 /// The ledger commit `dijkstra-generated.md` gives for the values the ledger read.
@@ -3071,57 +3137,185 @@ fn generated_readings_commit() -> Option<&'static str> {
     row.split('`').nth(1)
 }
 
-/// A value the ledger's reading gives as one CBOR leaf, because it has no fields.
-trait Leaf: minicbor::Encode<()> {}
+/// A leaf of a reading as a primitive value, an integer held in decimal.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Primitive {
+    Absent,
+    Bool(bool),
+    Int(String),
+    Bytes(Vec<u8>),
+    Text(String),
+}
 
-impl Leaf for u32 {}
-impl Leaf for u64 {}
-impl Leaf for String {}
-impl Leaf for Bytes {}
-impl Leaf for pallas_codec::utils::Int {}
-impl Leaf for pallas_codec::utils::PositiveCoin {}
-impl Leaf for crate::NonZeroInt {}
-impl Leaf for crate::NetworkId {}
-impl Leaf for BigInt {}
-impl Leaf for Nonce {}
-impl<const N: usize> Leaf for Hash<N> {}
-impl<T: Leaf> Leaf for Option<T> {}
+impl std::fmt::Display for Primitive {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Primitive::Absent => write!(f, "null"),
+            Primitive::Bool(value) => write!(f, "{value}"),
+            Primitive::Int(value) => write!(f, "{value}"),
+            Primitive::Bytes(value) => write!(f, "h'{}'", hex::encode(value)),
+            Primitive::Text(value) => write!(f, "{value:?}"),
+        }
+    }
+}
 
-/// The leaves of a value as pallas reads it, each a path from the root and the leaf as the ledger's reader writes it.
+/// A value the ledger's reading gives as one leaf, read as a primitive.
+trait Leaf {
+    fn primitive(&self) -> Primitive;
+}
+
+impl<T: Leaf + ?Sized> Leaf for &T {
+    fn primitive(&self) -> Primitive {
+        (**self).primitive()
+    }
+}
+
+impl<T: Leaf> Leaf for Option<T> {
+    fn primitive(&self) -> Primitive {
+        self.as_ref().map_or(Primitive::Absent, Leaf::primitive)
+    }
+}
+
+impl Leaf for bool {
+    fn primitive(&self) -> Primitive {
+        Primitive::Bool(*self)
+    }
+}
+
+impl Leaf for str {
+    fn primitive(&self) -> Primitive {
+        Primitive::Text(self.to_string())
+    }
+}
+
+impl Leaf for String {
+    fn primitive(&self) -> Primitive {
+        Primitive::Text(self.clone())
+    }
+}
+
+impl Leaf for Bytes {
+    fn primitive(&self) -> Primitive {
+        Primitive::Bytes(self.to_vec())
+    }
+}
+
+impl<const N: usize> Leaf for Hash<N> {
+    fn primitive(&self) -> Primitive {
+        Primitive::Bytes(self.to_vec())
+    }
+}
+
+impl Leaf for u8 {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(self.to_string())
+    }
+}
+
+impl Leaf for u32 {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(self.to_string())
+    }
+}
+
+impl Leaf for u64 {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(self.to_string())
+    }
+}
+
+impl Leaf for pallas_codec::utils::Int {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(i128::from(*self).to_string())
+    }
+}
+
+impl Leaf for pallas_codec::utils::PositiveCoin {
+    fn primitive(&self) -> Primitive {
+        u64::from(*self).primitive()
+    }
+}
+
+impl Leaf for crate::NonZeroInt {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(i64::from(*self).to_string())
+    }
+}
+
+impl Leaf for crate::NetworkId {
+    fn primitive(&self) -> Primitive {
+        u8::from(*self).primitive()
+    }
+}
+
+impl Leaf for BigInt {
+    fn primitive(&self) -> Primitive {
+        Primitive::Int(integer_text(self))
+    }
+}
+
+/// The leaves of a value as pallas reads it, each a path from the root and a primitive.
 #[derive(Default)]
-struct Reading(Vec<(String, String)>);
+struct Reading {
+    leaves: Vec<(String, Primitive)>,
+    entries: usize,
+}
 
 impl Reading {
-    fn leaf(&mut self, path: String, leaf: impl Into<String>) {
-        self.0.push((path, leaf.into()));
+    fn leaf(&mut self, path: String, value: impl Leaf) {
+        self.leaves.push((path, value.primitive()));
     }
 
-    fn cbor<T: Leaf>(&mut self, path: String, value: &T) {
-        self.leaf(path, cbor_hex(value));
+    fn absent(&mut self, path: String) {
+        self.leaves.push((path, Primitive::Absent));
     }
 
-    fn optional<T: Leaf>(&mut self, path: String, value: Option<&T>) {
-        match value {
-            Some(value) => self.cbor(path, value),
-            None => self.leaf(path, "null"),
-        }
-    }
-
-    fn set<'a, T: Leaf + 'a>(&mut self, path: &str, items: impl IntoIterator<Item = &'a T>) {
+    fn set(&mut self, path: &str, items: impl IntoIterator<Item = impl Leaf>) {
         for item in items {
-            self.cbor(format!("{path}[]"), item);
+            self.leaf(format!("{path}[]"), item);
         }
     }
 
-    fn map<'a, K: Leaf + 'a, V: Leaf + 'a>(
-        &mut self,
-        path: &str,
-        entries: impl IntoIterator<Item = (&'a K, &'a V)>,
-    ) {
+    fn map(&mut self, path: &str, entries: impl IntoIterator<Item = (impl Leaf, impl Leaf)>) {
         for (key, value) in entries {
-            self.cbor(format!("{path}{{{}}}", cbor_hex(key)), value);
+            self.leaf(format!("{path}{{{}}}", key.primitive()), value);
         }
     }
+
+    fn entry(&mut self, path: &str) -> String {
+        self.entries += 1;
+        format!("{path}{{*{}}}", self.entries)
+    }
+}
+
+/// The leaves with each entry under a composite key renamed by a hash of the entry's own leaves.
+fn by_content(leaves: Vec<(String, Primitive)>) -> Vec<(String, Primitive)> {
+    let mut named = vec![];
+    let mut entries = BTreeMap::<_, Vec<_>>::new();
+    for (path, value) in leaves {
+        match path.find("{*") {
+            None => named.push((path, value)),
+            Some(start) => {
+                let end = start + path[start..].find('}').unwrap();
+                entries
+                    .entry((path[..start].to_string(), path[start..=end].to_string()))
+                    .or_default()
+                    .push((path[end + 1..].to_string(), value));
+            }
+        }
+    }
+    for ((prefix, _), leaves) in entries {
+        let mut leaves = by_content(leaves);
+        leaves.sort();
+        let id = Hasher::<256>::hash(format!("{leaves:?}").as_bytes());
+        let id = &hex::encode(id)[..16];
+        named.extend(
+            leaves
+                .into_iter()
+                .map(|(path, value)| (format!("{prefix}{{={id}}}{path}"), value)),
+        );
+    }
+    named
 }
 
 /// A natural number of big endian bytes, in decimal.
@@ -3145,25 +3339,28 @@ fn decimal(bytes: &[u8]) -> String {
     digits.iter().rev().map(|digit| digit.to_string()).collect()
 }
 
+/// A negative integer, from the big endian bytes of its magnitude less one, in decimal.
+fn negative_decimal(bytes: &[u8]) -> String {
+    let mut plus_one = bytes.to_vec();
+    for byte in plus_one.iter_mut().rev() {
+        let (sum, overflow) = byte.overflowing_add(1);
+        *byte = sum;
+        if !overflow {
+            break;
+        }
+    }
+    if plus_one.iter().all(|byte| *byte == 0) {
+        plus_one.insert(0, 1);
+    }
+    format!("-{}", decimal(&plus_one))
+}
+
 /// A Plutus integer in decimal.
 fn integer_text(value: &BigInt) -> String {
     match value {
         BigInt::Int(int) => i128::from(*int).to_string(),
         BigInt::BigUInt(bytes) => decimal(bytes),
-        BigInt::BigNInt(bytes) => {
-            let mut plus_one = bytes.to_vec();
-            for byte in plus_one.iter_mut().rev() {
-                let (sum, overflow) = byte.overflowing_add(1);
-                *byte = sum;
-                if !overflow {
-                    break;
-                }
-            }
-            if plus_one.iter().all(|byte| *byte == 0) {
-                plus_one.insert(0, 1);
-            }
-            format!("-{}", decimal(&plus_one))
-        }
+        BigInt::BigNInt(bytes) => negative_decimal(bytes),
     }
 }
 
@@ -3511,7 +3708,7 @@ fn read_native_script(r: &mut Reading, path: &str, script: &NativeScript) {
     match script {
         NativeScript::ScriptPubkey(hash) => {
             r.leaf(format!("{path}.tag"), "sig");
-            r.cbor(format!("{path}.hash"), hash);
+            r.leaf(format!("{path}.hash"), hash);
         }
         NativeScript::ScriptAll(all) => scripts(r, "all", all),
         NativeScript::ScriptAny(any) => scripts(r, "any", any),
@@ -3521,11 +3718,11 @@ fn read_native_script(r: &mut Reading, path: &str, script: &NativeScript) {
         }
         NativeScript::InvalidBefore(slot) => {
             r.leaf(format!("{path}.tag"), "start");
-            r.cbor(format!("{path}.slot"), slot);
+            r.leaf(format!("{path}.slot"), slot);
         }
         NativeScript::InvalidHereafter(slot) => {
             r.leaf(format!("{path}.tag"), "expire");
-            r.cbor(format!("{path}.slot"), slot);
+            r.leaf(format!("{path}.slot"), slot);
         }
         NativeScript::ScriptRequireGuard(credential) => {
             r.leaf(format!("{path}.tag"), "guard");
@@ -3563,24 +3760,24 @@ fn read_output(r: &mut Reading, path: &str, output: &TransactionOutput) {
                 amount,
                 datum_hash,
             } = &**output;
-            r.cbor(format!("{path}.address"), address);
+            r.leaf(format!("{path}.address"), address);
             match amount {
-                crate::alonzo::Value::Coin(coin) => r.cbor(format!("{path}.coin"), coin),
+                crate::alonzo::Value::Coin(coin) => r.leaf(format!("{path}.coin"), coin),
                 crate::alonzo::Value::Multiasset(coin, assets) => {
-                    r.cbor(format!("{path}.coin"), coin);
+                    r.leaf(format!("{path}.coin"), coin);
                     for (policy, assets) in assets {
-                        r.map(&format!("{path}.assets{{{}}}", cbor_hex(policy)), assets);
+                        r.map(&format!("{path}.assets{{{}}}", policy.primitive()), assets);
                     }
                 }
             }
             match datum_hash {
                 Some(hash) => {
                     r.leaf(format!("{path}.datum.tag"), "hash");
-                    r.cbor(format!("{path}.datum.hash"), hash);
+                    r.leaf(format!("{path}.datum.hash"), hash);
                 }
-                None => r.leaf(format!("{path}.datum"), "null"),
+                None => r.absent(format!("{path}.datum")),
             }
-            r.leaf(format!("{path}.script"), "null");
+            r.absent(format!("{path}.script"));
         }
         TransactionOutput::PostAlonzo(output) => {
             let PostAlonzoTransactionOutput {
@@ -3589,30 +3786,30 @@ fn read_output(r: &mut Reading, path: &str, output: &TransactionOutput) {
                 datum_option,
                 script_ref,
             } = &**output;
-            r.cbor(format!("{path}.address"), address);
+            r.leaf(format!("{path}.address"), address);
             match value {
-                Value::Coin(coin) => r.cbor(format!("{path}.coin"), coin),
+                Value::Coin(coin) => r.leaf(format!("{path}.coin"), coin),
                 Value::Multiasset(coin, assets) => {
-                    r.cbor(format!("{path}.coin"), coin);
+                    r.leaf(format!("{path}.coin"), coin);
                     for (policy, assets) in assets {
-                        r.map(&format!("{path}.assets{{{}}}", cbor_hex(policy)), assets);
+                        r.map(&format!("{path}.assets{{{}}}", policy.primitive()), assets);
                     }
                 }
             }
             match datum_option.as_deref() {
                 Some(DatumOption::Hash(hash)) => {
                     r.leaf(format!("{path}.datum.tag"), "hash");
-                    r.cbor(format!("{path}.datum.hash"), hash);
+                    r.leaf(format!("{path}.datum.hash"), hash);
                 }
                 Some(DatumOption::Data(CborWrap(data))) => {
                     r.leaf(format!("{path}.datum.tag"), "inline");
                     read_data(r, &format!("{path}.datum.data"), data);
                 }
-                None => r.leaf(format!("{path}.datum"), "null"),
+                None => r.absent(format!("{path}.datum")),
             }
             match script_ref {
                 Some(CborWrap(script)) => read_script_ref(r, &format!("{path}.script"), script),
-                None => r.leaf(format!("{path}.script"), "null"),
+                None => r.absent(format!("{path}.script")),
             }
         }
     }
@@ -3625,23 +3822,24 @@ fn read_credential(r: &mut Reading, path: &str, credential: &StakeCredential) {
         StakeCredential::ScriptHash(hash) => ("script", hash),
     };
     r.leaf(format!("{path}.tag"), tag);
-    r.cbor(format!("{path}.hash"), hash);
+    r.leaf(format!("{path}.hash"), hash);
 }
 
-/// Adds the leaves of each element of a set of composite values under the bytes it is written as.
-fn read_keyed<'a, T: minicbor::Encode<()> + 'a>(
+/// Adds the leaves of each element of a set of composite values, each under its own entry.
+fn read_keyed<'a, T: 'a>(
     r: &mut Reading,
     path: &str,
     items: impl IntoIterator<Item = &'a T>,
     read: impl Fn(&mut Reading, &str, &T),
 ) {
     for item in items {
-        read(r, &format!("{path}{{{}}}", cbor_hex(item)), item);
+        let entry = r.entry(path);
+        read(r, &entry, item);
     }
 }
 
-/// Adds the leaves of each entry of a map with composite keys, its key and its value, under the bytes of its key.
-fn read_keyed_map<'a, K: minicbor::Encode<()> + 'a, V: 'a>(
+/// Adds the leaves of each entry of a map with composite keys, its key and its value, each under its own entry.
+fn read_keyed_map<'a, K: 'a, V: 'a>(
     r: &mut Reading,
     path: &str,
     entries: impl IntoIterator<Item = (&'a K, &'a V)>,
@@ -3649,7 +3847,7 @@ fn read_keyed_map<'a, K: minicbor::Encode<()> + 'a, V: 'a>(
     read_value: impl Fn(&mut Reading, &str, &V),
 ) {
     for (key, value) in entries {
-        let entry = format!("{path}{{{}}}", cbor_hex(key));
+        let entry = r.entry(path);
         read_key(r, &format!("{entry}.key"), key);
         read_value(r, &format!("{entry}.value"), value);
     }
@@ -3657,7 +3855,7 @@ fn read_keyed_map<'a, K: minicbor::Encode<()> + 'a, V: 'a>(
 
 /// Adds the leaves of a transaction input at a path.
 fn read_input(r: &mut Reading, path: &str, input: &TransactionInput) {
-    r.cbor(format!("{path}.tx"), &input.transaction_id);
+    r.leaf(format!("{path}.tx"), input.transaction_id);
     r.leaf(format!("{path}.index"), input.index.to_string());
 }
 
@@ -3670,21 +3868,21 @@ fn read_ratio(r: &mut Reading, path: &str, ratio: &RationalNumber) {
 
 /// Adds the leaves of an anchor at a path.
 fn read_anchor(r: &mut Reading, path: &str, anchor: &Anchor) {
-    r.cbor(format!("{path}.url"), &anchor.url);
-    r.cbor(format!("{path}.hash"), &anchor.content_hash);
+    r.leaf(format!("{path}.url"), &anchor.url);
+    r.leaf(format!("{path}.hash"), anchor.content_hash);
 }
 
 /// Adds the leaves of an optional anchor at a path.
 fn read_optional_anchor(r: &mut Reading, path: &str, anchor: &Option<Anchor>) {
     match anchor {
         Some(anchor) => read_anchor(r, path, anchor),
-        None => r.leaf(path.to_string(), "null"),
+        None => r.absent(path.to_string()),
     }
 }
 
 /// Adds the leaves of a governance action id at a path.
 fn read_action_id(r: &mut Reading, path: &str, id: &GovActionId) {
-    r.cbor(format!("{path}.tx"), &id.transaction_id);
+    r.leaf(format!("{path}.tx"), id.transaction_id);
     r.leaf(format!("{path}.index"), id.action_index.to_string());
 }
 
@@ -3692,7 +3890,7 @@ fn read_action_id(r: &mut Reading, path: &str, id: &GovActionId) {
 fn read_previous(r: &mut Reading, path: &str, id: &Option<GovActionId>) {
     match id {
         Some(id) => read_action_id(r, path, id),
-        None => r.leaf(path.to_string(), "null"),
+        None => r.absent(path.to_string()),
     }
 }
 
@@ -3701,11 +3899,11 @@ fn read_drep(r: &mut Reading, path: &str, drep: &DRep) {
     match drep {
         DRep::Key(hash) => {
             r.leaf(format!("{path}.tag"), "key");
-            r.cbor(format!("{path}.hash"), hash);
+            r.leaf(format!("{path}.hash"), hash);
         }
         DRep::Script(hash) => {
             r.leaf(format!("{path}.tag"), "script");
-            r.cbor(format!("{path}.hash"), hash);
+            r.leaf(format!("{path}.hash"), hash);
         }
         DRep::Abstain => r.leaf(format!("{path}.tag"), "abstain"),
         DRep::NoConfidence => r.leaf(format!("{path}.tag"), "no_confidence"),
@@ -3716,23 +3914,23 @@ fn read_drep(r: &mut Reading, path: &str, drep: &DRep) {
 fn read_relay(r: &mut Reading, path: &str, relay: &Relay) {
     let port = |r: &mut Reading, port: &Option<u32>| match port {
         Some(port) => r.leaf(format!("{path}.port"), port.to_string()),
-        None => r.leaf(format!("{path}.port"), "null"),
+        None => r.absent(format!("{path}.port")),
     };
     match relay {
         Relay::SingleHostAddr(p, ipv4, ipv6) => {
             r.leaf(format!("{path}.tag"), "addr");
             port(r, p);
-            r.optional(format!("{path}.ipv4"), ipv4.as_ref());
-            r.optional(format!("{path}.ipv6"), ipv6.as_ref());
+            r.leaf(format!("{path}.ipv4"), ipv4.as_ref());
+            r.leaf(format!("{path}.ipv6"), ipv6.as_ref());
         }
         Relay::SingleHostName(p, name) => {
             r.leaf(format!("{path}.tag"), "name");
             port(r, p);
-            r.cbor(format!("{path}.dns"), name);
+            r.leaf(format!("{path}.dns"), name);
         }
         Relay::MultiHostName(name) => {
             r.leaf(format!("{path}.tag"), "multi");
-            r.cbor(format!("{path}.dns"), name);
+            r.leaf(format!("{path}.dns"), name);
         }
     }
 }
@@ -3744,10 +3942,10 @@ fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
         read_credential(r, &format!("{path}.{name}"), cred)
     };
     let delegatee = |r: &mut Reading, pool: Option<&Hash<28>>, drep: Option<&DRep>| {
-        r.optional(format!("{path}.pool"), pool);
+        r.leaf(format!("{path}.pool"), pool);
         match drep {
             Some(drep) => read_drep(r, &format!("{path}.drep"), drep),
-            None => r.leaf(format!("{path}.drep"), "null"),
+            None => r.absent(format!("{path}.drep")),
         }
     };
     match certificate {
@@ -3764,45 +3962,45 @@ fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
             pool_metadata,
         } => {
             tag(r, "pool_reg");
-            r.cbor(format!("{path}.operator"), operator);
-            r.cbor(format!("{path}.vrf"), vrf_keyhash);
+            r.leaf(format!("{path}.operator"), operator);
+            r.leaf(format!("{path}.vrf"), vrf_keyhash);
             match bls_key {
                 Some(Nullable::Some(key)) => {
-                    r.cbor(format!("{path}.bls.key"), &key.bls_pubkey);
-                    r.cbor(format!("{path}.bls.proof"), &key.bls_possession_proof);
+                    r.leaf(format!("{path}.bls.key"), &key.bls_pubkey);
+                    r.leaf(format!("{path}.bls.proof"), &key.bls_possession_proof);
                 }
-                _ => r.leaf(format!("{path}.bls"), "null"),
+                _ => r.absent(format!("{path}.bls")),
             }
-            r.cbor(format!("{path}.pledge"), pledge);
-            r.cbor(format!("{path}.cost"), cost);
+            r.leaf(format!("{path}.pledge"), pledge);
+            r.leaf(format!("{path}.cost"), cost);
             read_ratio(r, &format!("{path}.margin"), margin);
-            r.cbor(format!("{path}.account"), reward_account);
+            r.leaf(format!("{path}.account"), reward_account);
             r.set(&format!("{path}.owners"), pool_owners);
             for (i, relay) in relays.iter().enumerate() {
                 read_relay(r, &format!("{path}.relays[{i}]"), relay);
             }
             match pool_metadata {
                 Some(metadata) => {
-                    r.cbor(format!("{path}.metadata.url"), &metadata.url);
-                    r.cbor(format!("{path}.metadata.hash"), &metadata.hash);
+                    r.leaf(format!("{path}.metadata.url"), &metadata.url);
+                    r.leaf(format!("{path}.metadata.hash"), &metadata.hash);
                 }
-                None => r.leaf(format!("{path}.metadata"), "null"),
+                None => r.absent(format!("{path}.metadata")),
             }
         }
         Certificate::PoolRetirement(pool, epoch) => {
             tag(r, "pool_retire");
-            r.cbor(format!("{path}.pool"), pool);
-            r.cbor(format!("{path}.epoch"), epoch);
+            r.leaf(format!("{path}.pool"), pool);
+            r.leaf(format!("{path}.epoch"), epoch);
         }
         Certificate::Reg(credential, deposit) => {
             tag(r, "reg");
             cred(r, "cred", credential);
-            r.cbor(format!("{path}.deposit"), deposit);
+            r.leaf(format!("{path}.deposit"), deposit);
         }
         Certificate::UnReg(credential, refund) => {
             tag(r, "unreg");
             cred(r, "cred", credential);
-            r.cbor(format!("{path}.refund"), refund);
+            r.leaf(format!("{path}.refund"), refund);
         }
         Certificate::StakeDelegation(credential, pool) => {
             tag(r, "deleg");
@@ -3823,19 +4021,19 @@ fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
             tag(r, "reg_deleg");
             cred(r, "cred", credential);
             delegatee(r, Some(pool), None);
-            r.cbor(format!("{path}.deposit"), deposit);
+            r.leaf(format!("{path}.deposit"), deposit);
         }
         Certificate::VoteRegDeleg(credential, drep, deposit) => {
             tag(r, "reg_deleg");
             cred(r, "cred", credential);
             delegatee(r, None, Some(drep));
-            r.cbor(format!("{path}.deposit"), deposit);
+            r.leaf(format!("{path}.deposit"), deposit);
         }
         Certificate::StakeVoteRegDeleg(credential, pool, drep, deposit) => {
             tag(r, "reg_deleg");
             cred(r, "cred", credential);
             delegatee(r, Some(pool), Some(drep));
-            r.cbor(format!("{path}.deposit"), deposit);
+            r.leaf(format!("{path}.deposit"), deposit);
         }
         Certificate::AuthCommitteeHot(cold, hot) => {
             tag(r, "auth_committee_hot");
@@ -3850,13 +4048,13 @@ fn read_certificate(r: &mut Reading, path: &str, certificate: &Certificate) {
         Certificate::RegDRepCert(credential, deposit, anchor) => {
             tag(r, "reg_drep");
             cred(r, "cred", credential);
-            r.cbor(format!("{path}.deposit"), deposit);
+            r.leaf(format!("{path}.deposit"), deposit);
             read_optional_anchor(r, &format!("{path}.anchor"), anchor);
         }
         Certificate::UnRegDRepCert(credential, refund) => {
             tag(r, "unreg_drep");
             cred(r, "cred", credential);
-            r.cbor(format!("{path}.refund"), refund);
+            r.leaf(format!("{path}.refund"), refund);
         }
         Certificate::UpdateDRepCert(credential, anchor) => {
             tag(r, "update_drep");
@@ -3876,18 +4074,18 @@ fn read_action(r: &mut Reading, path: &str, action: &GovAction) {
             tag(r, "parameter_change");
             previous(r, prev);
             read_parameter_update(r, &format!("{path}.update"), update);
-            r.optional(format!("{path}.policy"), policy.as_ref());
+            r.leaf(format!("{path}.policy"), policy.as_ref());
         }
         GovAction::HardForkInitiation(prev, (major, minor)) => {
             tag(r, "hard_fork");
             previous(r, prev);
-            r.cbor(format!("{path}.major"), major);
+            r.leaf(format!("{path}.major"), major);
             r.leaf(format!("{path}.minor"), minor.to_string());
         }
         GovAction::TreasuryWithdrawals(withdrawals, policy) => {
             tag(r, "treasury_withdrawals");
             r.map(&format!("{path}.withdrawals"), withdrawals);
-            r.optional(format!("{path}.policy"), policy.as_ref());
+            r.leaf(format!("{path}.policy"), policy.as_ref());
         }
         GovAction::NoConfidence(prev) => {
             tag(r, "no_confidence");
@@ -3902,7 +4100,7 @@ fn read_action(r: &mut Reading, path: &str, action: &GovAction) {
                 &format!("{path}.add"),
                 added,
                 read_credential,
-                |r, path, epoch| r.cbor(path.to_string(), epoch),
+                |r, path, epoch| r.leaf(path.to_string(), epoch),
             );
             read_ratio(r, &format!("{path}.threshold"), threshold);
         }
@@ -3910,7 +4108,7 @@ fn read_action(r: &mut Reading, path: &str, action: &GovAction) {
             tag(r, "new_constitution");
             previous(r, prev);
             read_anchor(r, &format!("{path}.anchor"), &constitution.anchor);
-            r.optional(
+            r.leaf(
                 format!("{path}.policy"),
                 constitution.guardrail_script.as_ref(),
             );
@@ -3927,8 +4125,8 @@ fn read_proposal(r: &mut Reading, path: &str, proposal: &ProposalProcedure) {
         gov_action,
         anchor,
     } = proposal;
-    r.cbor(format!("{path}.deposit"), deposit);
-    r.cbor(format!("{path}.account"), reward_account);
+    r.leaf(format!("{path}.deposit"), deposit);
+    r.leaf(format!("{path}.account"), reward_account);
     read_action(r, &format!("{path}.action"), gov_action);
     read_anchor(r, &format!("{path}.anchor"), anchor);
 }
@@ -3946,7 +4144,7 @@ fn read_voter(r: &mut Reading, path: &str, voter: &Voter) {
         Voter::DRepScript(hash) => ("drep", StakeCredential::ScriptHash(*hash)),
         Voter::StakePoolKey(hash) => {
             r.leaf(format!("{path}.tag"), "pool");
-            return r.cbor(format!("{path}.hash"), hash);
+            return r.leaf(format!("{path}.hash"), hash);
         }
     };
     r.leaf(format!("{path}.tag"), tag);
@@ -4003,8 +4201,8 @@ fn read_shared_body_fields(
         read_certificate(r, &format!("{path}.certs[{i}]"), certificate);
     }
     r.map(&format!("{path}.withdrawals"), withdrawals.iter().flatten());
-    r.optional(format!("{path}.ttl"), ttl.as_ref());
-    r.optional(format!("{path}.start"), validity_interval_start.as_ref());
+    r.leaf(format!("{path}.ttl"), ttl.as_ref());
+    r.leaf(format!("{path}.start"), validity_interval_start.as_ref());
     let guards: Vec<StakeCredential> = match guards {
         Some(Guards::AddrKeyhashes(hashes)) => hashes
             .iter()
@@ -4017,14 +4215,14 @@ fn read_shared_body_fields(
         read_credential(r, &format!("{path}.guards[{i}]"), guard);
     }
     for (policy, assets) in mint.iter().flatten() {
-        r.map(&format!("{path}.mint{{{}}}", cbor_hex(policy)), assets);
+        r.map(&format!("{path}.mint{{{}}}", policy.primitive()), assets);
     }
-    r.optional(
+    r.leaf(
         format!("{path}.script_data_hash"),
         script_data_hash.as_ref(),
     );
-    r.optional(format!("{path}.aux_hash"), auxiliary_data_hash.as_ref());
-    r.optional(format!("{path}.network"), network_id.as_ref());
+    r.leaf(format!("{path}.aux_hash"), auxiliary_data_hash.as_ref());
+    r.leaf(format!("{path}.network"), network_id.as_ref());
     read_keyed_map(
         r,
         &format!("{path}.votes"),
@@ -4035,10 +4233,10 @@ fn read_shared_body_fields(
     for (i, proposal) in proposal_procedures.iter().flatten().enumerate() {
         read_proposal(r, &format!("{path}.proposals[{i}]"), proposal);
     }
-    r.optional(format!("{path}.treasury"), treasury_value.as_ref());
+    r.leaf(format!("{path}.treasury"), treasury_value.as_ref());
     match donation {
-        Some(donation) => r.cbor(format!("{path}.donation"), donation),
-        None => r.cbor(format!("{path}.donation"), &0u64),
+        Some(donation) => r.leaf(format!("{path}.donation"), donation),
+        None => r.leaf(format!("{path}.donation"), 0u64),
     }
     read_keyed_map(
         r,
@@ -4047,7 +4245,7 @@ fn read_shared_body_fields(
         read_credential,
         |r, path, guard| match guard {
             Nullable::Some(data) => read_data(r, path, data),
-            _ => r.leaf(path.to_string(), "null"),
+            _ => r.absent(path.to_string()),
         },
     );
     r.map(
@@ -4068,7 +4266,7 @@ fn read_intervals<'a>(
     intervals: impl IntoIterator<Item = (&'a RewardAccount, &'a AccountBalanceInterval)>,
 ) {
     for (account, interval) in intervals {
-        let path = format!("{path}{{{}}}", cbor_hex(account));
+        let path = format!("{path}{{{}}}", account.primitive());
         let (tag, bounds) = match interval {
             AccountBalanceInterval::LowerBound(lower) => ("lower", vec![("lower", lower)]),
             AccountBalanceInterval::UpperBound(upper) => ("upper", vec![("upper", upper)]),
@@ -4079,7 +4277,7 @@ fn read_intervals<'a>(
         };
         r.leaf(format!("{path}.tag"), tag);
         for (name, coin) in bounds {
-            r.cbor(format!("{path}.{name}"), coin);
+            r.leaf(format!("{path}.{name}"), coin);
         }
     }
 }
@@ -4136,7 +4334,7 @@ fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
         direct_deposits,
         account_balance_intervals,
     );
-    r.cbor(format!("{path}.fee"), fee);
+    r.leaf(format!("{path}.fee"), fee);
     read_keyed(
         r,
         &format!("{path}.collateral"),
@@ -4145,9 +4343,9 @@ fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
     );
     match collateral_return {
         Some(output) => read_output(r, &format!("{path}.collateral_return"), output),
-        None => r.leaf(format!("{path}.collateral_return"), "null"),
+        None => r.absent(format!("{path}.collateral_return")),
     }
-    r.optional(
+    r.leaf(
         format!("{path}.total_collateral"),
         total_collateral.as_ref(),
     );
@@ -4157,9 +4355,9 @@ fn read_body(r: &mut Reading, path: &str, body: &TransactionBody) {
             transaction_witness_set,
             auxiliary_data,
         } = sub;
-        r.cbor(
+        r.leaf(
             format!("{path}.sub_txs[{i}].key"),
-            &Hasher::<256>::hash(sub_transaction_body.raw_cbor()),
+            Hasher::<256>::hash(sub_transaction_body.raw_cbor()),
         );
         read_sub_body(
             r,
@@ -4246,8 +4444,8 @@ fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
         &format!("{path}.vkeys"),
         vkeywitness.iter().flatten(),
         |r, path, witness| {
-            r.cbor(format!("{path}.vkey"), &witness.vkey);
-            r.cbor(format!("{path}.sig"), &witness.signature);
+            r.leaf(format!("{path}.vkey"), &witness.vkey);
+            r.leaf(format!("{path}.sig"), &witness.signature);
         },
     );
     read_keyed(
@@ -4255,21 +4453,21 @@ fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
         &format!("{path}.boots"),
         bootstrap_witness.iter().flatten(),
         |r, path, witness| {
-            r.cbor(format!("{path}.key"), &witness.public_key);
-            r.cbor(format!("{path}.sig"), &witness.signature);
-            r.cbor(format!("{path}.chain_code"), &witness.chain_code);
-            r.cbor(format!("{path}.attributes"), &witness.attributes);
+            r.leaf(format!("{path}.key"), &witness.public_key);
+            r.leaf(format!("{path}.sig"), &witness.signature);
+            r.leaf(format!("{path}.chain_code"), &witness.chain_code);
+            r.leaf(format!("{path}.attributes"), &witness.attributes);
         },
     );
     for script in native_script.iter().flatten() {
         let script_path = format!(
             "{path}.scripts{{{}}}",
-            cbor_hex(&Hasher::<224>::hash_tagged(script.raw_cbor(), 0))
+            Hasher::<224>::hash_tagged(script.raw_cbor(), 0).primitive()
         );
         r.leaf(format!("{script_path}.tag"), "native");
         read_native_script(r, &format!("{script_path}.script"), script);
     }
-    let plutus_path = |hash: Hash<28>| format!("{path}.scripts{{{}}}", cbor_hex(&hash));
+    let plutus_path = |hash: Hash<28>| format!("{path}.scripts{{{}}}", hash.primitive());
     for script in plutus_v1_script.iter().flatten() {
         let hash = Hasher::<224>::hash_tagged(&script.0, 1);
         read_plutus_script::<1>(r, &plutus_path(hash), &script.0);
@@ -4288,7 +4486,7 @@ fn read_witnesses(r: &mut Reading, path: &str, witnesses: &WitnessSet) {
     }
     for datum in plutus_data.iter().flat_map(|data| data.iter()) {
         let hash = Hasher::<256>::hash(datum.raw_cbor());
-        read_data(r, &format!("{path}.datums{{{}}}", cbor_hex(&hash)), datum);
+        read_data(r, &format!("{path}.datums{{{}}}", hash.primitive()), datum);
     }
     read_keyed_map(
         r,
@@ -4334,16 +4532,16 @@ fn read_metadatum(r: &mut Reading, path: &str, value: &Metadatum) {
                 read_metadatum(r, &format!("{path}.entries[{i}][1]"), value);
             }
         }
-        Metadatum::Int(int) => r.cbor(path.to_string(), int),
-        Metadatum::Bytes(bytes) => r.cbor(path.to_string(), bytes),
-        Metadatum::Text(text) => r.cbor(path.to_string(), text),
+        Metadatum::Int(int) => r.leaf(path.to_string(), int),
+        Metadatum::Bytes(bytes) => r.leaf(path.to_string(), bytes),
+        Metadatum::Text(text) => r.leaf(path.to_string(), text),
     }
 }
 
 /// Adds the leaves of auxiliary data at a path.
 fn read_auxiliary_data(r: &mut Reading, path: &str, data: &Nullable<KeepRaw<AuxiliaryData>>) {
     let Nullable::Some(data) = data else {
-        return r.leaf(path.to_string(), "null");
+        return r.absent(path.to_string());
     };
     let (metadata, native, plutus): (_, &[NativeScript], [(&str, Vec<&Bytes>); 4]) = match &**data {
         AuxiliaryData::Shelley(metadata) => (Some(metadata), &[], Default::default()),
@@ -4386,7 +4584,11 @@ fn read_auxiliary_data(r: &mut Reading, path: &str, data: &Nullable<KeepRaw<Auxi
         ),
     };
     for (label, value) in metadata.into_iter().flatten() {
-        read_metadatum(r, &format!("{path}.metadata{{{}}}", cbor_hex(label)), value);
+        read_metadatum(
+            r,
+            &format!("{path}.metadata{{{}}}", label.primitive()),
+            value,
+        );
     }
     for (i, script) in native.iter().enumerate() {
         read_native_script(r, &format!("{path}.native[{i}]"), script);
@@ -4394,7 +4596,7 @@ fn read_auxiliary_data(r: &mut Reading, path: &str, data: &Nullable<KeepRaw<Auxi
     for (language, scripts) in plutus {
         for (i, script) in scripts.into_iter().enumerate() {
             r.leaf(
-                format!("{path}.plutus{{{language}}}[{i}]"),
+                format!("{path}.plutus{{{}}}[{i}]", language.primitive()),
                 hex::encode(&**script),
             );
         }
@@ -4410,10 +4612,10 @@ fn read_transaction(
     valid: bool,
     auxiliary_data: &Nullable<KeepRaw<AuxiliaryData>>,
 ) {
-    r.cbor(format!("{path}.id"), &Hasher::<256>::hash(body.raw_cbor()));
+    r.leaf(format!("{path}.id"), Hasher::<256>::hash(body.raw_cbor()));
     read_body(r, &format!("{path}.body"), body);
     read_witnesses(r, &format!("{path}.wits"), witnesses);
-    r.leaf(format!("{path}.valid"), valid.to_string());
+    r.leaf(format!("{path}.valid"), valid);
     read_auxiliary_data(r, &format!("{path}.aux"), auxiliary_data);
 }
 
@@ -4443,34 +4645,36 @@ fn read_header(r: &mut Reading, path: &str, header: &Header) {
         block_body_contains_leios_cert,
         eb_references_announcement,
     } = &**header_body;
-    r.cbor(format!("{path}.block_no"), block_number);
-    r.cbor(format!("{path}.slot"), slot);
-    r.cbor(format!("{path}.prev"), prev_hash);
-    r.cbor(format!("{path}.issuer_vk"), issuer_vkey);
-    r.cbor(format!("{path}.vrf_vk"), vrf_vkey);
-    r.cbor(format!("{path}.vrf_output"), vrf_output);
-    r.cbor(format!("{path}.vrf_proof"), vrf_proof);
+    r.leaf(format!("{path}.block_no"), block_number);
+    r.leaf(format!("{path}.slot"), slot);
+    r.leaf(format!("{path}.prev"), prev_hash);
+    r.leaf(format!("{path}.issuer_vk"), issuer_vkey);
+    r.leaf(format!("{path}.vrf_vk"), vrf_vkey);
+    r.leaf(format!("{path}.vrf_output"), vrf_output);
+    r.leaf(format!("{path}.vrf_proof"), vrf_proof);
     let leader_output: [u8; 32] = header_body
         .leader_vrf_output()
         .try_into()
         .unwrap_or_else(|output: Vec<u8>| panic!("leader_vrf_output() of {} bytes", output.len()));
-    r.cbor(
-        format!("{path}.leader_value"),
-        &leader_value(&leader_output),
-    );
-    r.cbor(
-        format!("{path}.nonce_value"),
-        &nonce_value(&header_body.nonce_vrf_output()),
-    );
-    r.cbor(format!("{path}.body_size"), block_body_size);
-    r.cbor(format!("{path}.body_hash"), block_body_hash);
-    r.cbor(format!("{path}.ocert_hot_vk"), operational_cert_hot_vkey);
-    r.cbor(format!("{path}.ocert_n"), operational_cert_sequence_number);
-    r.cbor(
+    r.leaf(format!("{path}.leader_value"), leader_value(&leader_output));
+    let Nonce { variant, hash } = nonce_value(&header_body.nonce_vrf_output());
+    let constructor: u8 = match variant {
+        NonceVariant::NeutralNonce => 0,
+        NonceVariant::Nonce => 1,
+    };
+    r.leaf(format!("{path}.nonce_value[0]"), constructor);
+    if let Some(hash) = hash {
+        r.leaf(format!("{path}.nonce_value[1]"), hash);
+    }
+    r.leaf(format!("{path}.body_size"), block_body_size);
+    r.leaf(format!("{path}.body_hash"), block_body_hash);
+    r.leaf(format!("{path}.ocert_hot_vk"), operational_cert_hot_vkey);
+    r.leaf(format!("{path}.ocert_n"), operational_cert_sequence_number);
+    r.leaf(
         format!("{path}.ocert_kes_period"),
         operational_cert_kes_period,
     );
-    r.cbor(format!("{path}.ocert_sigma"), operational_cert_sigma);
+    r.leaf(format!("{path}.ocert_sigma"), operational_cert_sigma);
     let HeaderVersionInfo {
         highest_supported_major_version,
         self_reported_software_tag,
@@ -4483,18 +4687,15 @@ fn read_header(r: &mut Reading, path: &str, header: &Header) {
         format!("{path}.version.tag"),
         self_reported_software_tag.to_string(),
     );
-    r.leaf(
-        format!("{path}.leios_cert"),
-        block_body_contains_leios_cert.to_string(),
-    );
+    r.leaf(format!("{path}.leios_cert"), block_body_contains_leios_cert);
     match Option::<&EbReferencesAnnouncement>::from(eb_references_announcement.as_ref()) {
         Some(EbReferencesAnnouncement { eb_hash, eb_size }) => {
-            r.cbor(format!("{path}.eb.hash"), eb_hash);
+            r.leaf(format!("{path}.eb.hash"), eb_hash);
             r.leaf(format!("{path}.eb.size"), eb_size.to_string());
         }
-        None => r.leaf(format!("{path}.eb"), "null"),
+        None => r.absent(format!("{path}.eb")),
     }
-    r.cbor(format!("{path}.sig"), body_signature);
+    r.leaf(format!("{path}.sig"), body_signature);
 }
 
 /// The leaves of a generated value as pallas reads it, by the kind its name starts with.
@@ -4519,7 +4720,7 @@ fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
         }
         Some("body") => {
             let body: KeepRaw<TransactionBody> = decode_all(bytes);
-            r.cbor("$.id".to_string(), &Hasher::<256>::hash(body.raw_cbor()));
+            r.leaf("$.id".to_string(), Hasher::<256>::hash(body.raw_cbor()));
             read_body(&mut r, "$", &body);
         }
         Some("wits") => read_witnesses(&mut r, "$", &decode_all(bytes)),
@@ -4553,21 +4754,21 @@ fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
             }
             match &leios_certificate {
                 Nullable::Some(LeiosCertificate { signers, signature }) => {
-                    r.cbor("$.leios_cert.signers".to_string(), signers);
-                    r.cbor("$.leios_cert.signature".to_string(), signature);
+                    r.leaf("$.leios_cert.signers".to_string(), signers);
+                    r.leaf("$.leios_cert.signature".to_string(), signature);
                 }
-                Nullable::Null | Nullable::Undefined => r.leaf("$.leios_cert".to_string(), "null"),
+                Nullable::Null | Nullable::Undefined => r.absent("$.leios_cert".to_string()),
             }
-            r.optional(
+            r.leaf(
                 "$.peras_cert".to_string(),
-                Option::from(peras_certificate.as_ref()),
+                Option::<&Bytes>::from(peras_certificate.as_ref()),
             );
         }
         Some("eb") => {
             let block: EndorserBlock = decode_all(bytes);
             for (i, (hash, size)) in block.iter().enumerate() {
-                r.cbor(format!("$[{i}].key"), hash);
-                r.cbor(format!("$[{i}].value"), size);
+                r.leaf(format!("$[{i}].key"), hash);
+                r.leaf(format!("$[{i}].value"), size);
             }
         }
         _ => panic!("{name} names no kind of generated value"),
@@ -4575,21 +4776,28 @@ fn pallas_reading(name: &str, bytes: &'static [u8]) -> Reading {
     r
 }
 
-/// The values at each path of a reading, sorted, by path.
-fn values_by_path<'a>(
-    leaves: impl IntoIterator<Item = &'a (String, String)>,
-) -> BTreeMap<&'a str, Vec<&'a str>> {
+/// The values at each path of a reading, sorted, by path, with each entry under a composite key named by its leaves.
+fn values_by_path(leaves: Vec<(String, Primitive)>) -> BTreeMap<String, Vec<Primitive>> {
     let mut by_path = BTreeMap::<_, Vec<_>>::new();
-    for (path, leaf) in leaves {
-        by_path
-            .entry(path.as_str())
-            .or_default()
-            .push(leaf.as_str());
+    for (path, value) in by_content(leaves) {
+        by_path.entry(path).or_default().push(value);
     }
     for values in by_path.values_mut() {
         values.sort();
     }
     by_path
+}
+
+/// The values at a path, written for a message.
+fn written(values: Option<&Vec<Primitive>>) -> String {
+    match values {
+        Some(values) => values
+            .iter()
+            .map(Primitive::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+        None => "nothing".to_string(),
+    }
 }
 
 #[test]
@@ -4599,28 +4807,33 @@ fn generated_values_read_as_the_ledger_reads_them() {
         copied_from(DEFS_CDDL),
         "the generated values were read at another ledger commit than the one defs.cddl names"
     );
-    let readings = generated_readings(include_str!(
+    let values = generated_values(include_str!(
+        "../../../test_data/dijkstra-generated-values.txt"
+    ));
+    let mut readings = generated_readings(include_str!(
         "../../../test_data/dijkstra-generated-readings.txt"
     ));
-    assert_eq!(
-        readings.keys().copied().collect::<BTreeSet<_>>(),
-        LEDGER_READ_VALUES
-            .iter()
-            .map(|(name, _)| *name)
-            .collect::<BTreeSet<_>>(),
-        "a reading for each generated value"
+    let unknown = readings
+        .keys()
+        .filter(|name| !values.contains_key(*name))
+        .collect::<Vec<_>>();
+    assert!(
+        unknown.is_empty(),
+        "readings of no generated value: {unknown:?}"
     );
 
     let mut differences = BTreeSet::new();
     let mut unexplained = vec![];
-    for (name, value_hex) in LEDGER_READ_VALUES {
-        let pallas = pallas_reading(name, generated(value_hex));
+    for (name, value_hex) in &values {
         let ledger = values_by_path(
-            readings[name]
-                .iter()
-                .filter(|(path, _)| !NOT_READ_HERE.contains(&path.as_str())),
+            readings
+                .remove(name)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(path, _)| !UNCOMPUTED_PATHS.contains(&path.as_str()))
+                .collect(),
         );
-        let pallas = values_by_path(&pallas.0);
+        let pallas = values_by_path(pallas_reading(name, generated(value_hex)).leaves);
         let paths = ledger.keys().chain(pallas.keys()).collect::<BTreeSet<_>>();
         for path in paths {
             let (ledger, pallas) = (ledger.get(path), pallas.get(path));
@@ -4633,7 +4846,9 @@ fn generated_values_read_as_the_ledger_reads_them() {
                 .any(|known| known.value == *name && known.path == *path)
             {
                 unexplained.push(format!(
-                    "{name} {path}: the ledger reads {ledger:?}, pallas reads {pallas:?}"
+                    "{name} {path}: the ledger reads {}, pallas reads {}",
+                    written(ledger),
+                    written(pallas)
                 ));
             }
         }

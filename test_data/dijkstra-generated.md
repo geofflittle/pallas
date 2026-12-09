@@ -89,42 +89,47 @@ either field is 2^32.
 
 ## Values the ledger read
 
-Whole generated values, each named by its kind, its source and its index.
-Source `arb` is a value of the ledger's own `Arbitrary` instance for the kind,
-written by the ledger's encoder. Source `cddl-plain` is a value cuddle drew
-from the ledger's CDDL with definite lengths only. Value `i` of a source was
-drawn from QuickCheck seed `1 + i` at size `1 + i mod 10`. Every file below is
-a value the ledger's decoder for its kind accepted.
+Every whole generated value the ledger's decoder for its kind accepted, each
+named by its kind, its source and its index. Source `arb` is a value of the
+ledger's own `Arbitrary` instance for the kind, written by the ledger's
+encoder. Source `cddl` is a value cuddle drew from the ledger's CDDL with its
+indefinite length encodings, and source `cddl-plain` one drawn with definite
+lengths only. Value `i` of a source was drawn from QuickCheck seed `1 + i` at
+size `1 + i mod 10`.
 
 | | |
 | --- | --- |
 | ledger commit | `7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f` |
 | spec | `dijkstraCDDL`, the Huddle spec of `cardano-ledger-dijkstra` |
-| producer | the reference writer image tagged `75e56c8bacdb-7e72138b4b49-4c90ae79ad05`, the hash of its sources, the ledger commit and the hash of its toolchain |
+| producer | the reference writer image `ghcr.io/geofflittle/pallas/reference-writer:75e56c8bacdb-7e72138b4b49-4c90ae79ad05`, tagged by the hash of its sources, the ledger commit and the hash of its toolchain |
 | image digest | `sha256:46bd46f3eba753395ae8c48b1e9764733d6edb61742c5676205f21c4a5709d57` |
 
-| file | from | kind | the ledger's reader |
-| --- | --- | --- | --- |
-| tx-arb-0.hex | tx, arb, 0 | transaction as a block body holds it | `Tx TopTx DijkstraEra` |
-| body-arb-1.hex | body, arb, 1 | transaction body | `TxBody TopTx DijkstraEra` |
-| body-cddl-plain-1.hex | body, cddl-plain, 1 | transaction body | `TxBody TopTx DijkstraEra` |
-| wits-arb-0.hex | wits, arb, 0 | witness set | `TxWits DijkstraEra` |
-| wits-cddl-plain-0.hex | wits, cddl-plain, 0 | witness set | `TxWits DijkstraEra` |
-| ppu-arb-0.hex | ppu, arb, 0 | protocol parameter update | `PParamsUpdate DijkstraEra` |
-| ppu-cddl-plain-0.hex | ppu, cddl-plain, 0 | protocol parameter update | `PParamsUpdate DijkstraEra` |
-| block-arb-0.hex | block, arb, 0 | block | `Block (Leios.Header StandardCrypto) DijkstraEra` |
-| block-cddl-plain-0.hex | block, cddl-plain, 0 | block | `Block (Leios.Header StandardCrypto) DijkstraEra` |
-| eb-arb-0.hex | eb, arb, 0 | endorser block | `EbReferences DijkstraEra` |
-| eb-cddl-plain-1.hex | eb, cddl-plain, 1 | endorser block | `EbReferences DijkstraEra` |
+| kind | the ledger's reader |
+| --- | --- |
+| tx, a transaction as a block body holds it | `Tx TopTx DijkstraEra` |
+| body, a transaction body | `TxBody TopTx DijkstraEra` |
+| wits, a witness set | `TxWits DijkstraEra` |
+| ppu, a protocol parameter update | `PParamsUpdate DijkstraEra` |
+| block, a block | `Block (Leios.Header StandardCrypto) DijkstraEra` |
+| eb, an endorser block | `EbReferences DijkstraEra` |
 
-`dijkstra-generated-readings.txt` holds the ledger's reading of each value,
-one line per leaf: the value's name, the leaf's path and the leaf. A path
-starts at `$` and names a field as `.field`, an element of a list or ordered
-set as `[i]`, an element of an unordered set as `[]`, and the entry of a map
-key as `{k}`, with `k` the key's CBOR as lowercase hex. A leaf is the CBOR of
-the ledger's value as lowercase hex, `null` for an absent value, `true` or
-`false` for a flag, or text for the tag of a variant, an integer in decimal or
-the bytes of a Plutus script or Plutus data as hex. A transaction id, a sub
+`dijkstra-generated-values.txt` holds one line per value: its name and the
+value as lowercase hex. `dijkstra-generated-readings.txt` holds the ledger's
+reading of each value, one line per leaf: the value's name, the leaf's path,
+the leaf's kind and the leaf. These commands write both files from the image:
+
+```sh
+docker run --rm ghcr.io/geofflittle/pallas/reference-writer@sha256:46bd46f3eba753395ae8c48b1e9764733d6edb61742c5676205f21c4a5709d57 decode > decode.jsonl
+test_data/dijkstra-generated-readings.sh decode.jsonl
+```
+
+A path starts at `$` and names a field as `.field`, an element of a list or
+ordered set as `[i]`, an element of an unordered set as `[]`, and the entry of
+a map key as `{k}`, with `k` the key's CBOR as lowercase hex, or a text key as
+a JSON string. A leaf of kind `cbor` is the CBOR of the ledger's value as
+lowercase hex, `null` is an absent value, `bool` is `true` or `false`, and
+`text` is the tag of a variant, an integer in decimal or the bytes of a Plutus
+script or Plutus data as hex. A transaction id, a sub
 transaction id, a script hash and a datum hash are the ledger's own. The
 transaction id of a body is at `$.id`. A value with fields is read by its
 fields. An element of a set of such values is at `{k}`,
