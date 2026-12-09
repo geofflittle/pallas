@@ -3016,7 +3016,7 @@ fn generated_values(file: &'static str) -> BTreeMap<&'static str, &'static str> 
         .collect()
 }
 
-/// The ledger's leaves of each generated value, from lines of a value's name, a path, a leaf's kind and the leaf.
+/// The ledger's leaves of each generated value, from the lines `dijkstra-generated-readings.sh` writes of a value's name, a path, a leaf's kind and the leaf.
 fn generated_readings(file: &'static str) -> BTreeMap<&'static str, Vec<(String, Primitive)>> {
     let mut readings = BTreeMap::<_, Vec<_>>::new();
     for line in file.lines() {
