@@ -111,25 +111,26 @@ impl LedgerContext for ChainLedger {
     }
 }
 
-/// Maps a decoded block onto UTxO RPC v1 and serializes it, with a panic caught and returned as its message.
+/// Whether a decoded block maps onto UTxO RPC v1 and serializes.
 fn map_v1(block: &MultiEraBlock) -> Mapping {
+    match mapped_v1(block) {
+        Ok(_) => Mapping::Mapped,
+        Err(error) => Mapping::Failed { error },
+    }
+}
+
+/// The UTxO RPC v1 message of a decoded block as JSON, with a panic caught and returned as its message.
+pub fn mapped_v1(block: &MultiEraBlock) -> Result<serde_json::Value, String> {
     let mapper = pallas_utxorpc::v1::Mapper::new(ChainLedger);
     match panic::catch_unwind(AssertUnwindSafe(|| mapper.map_block(block))) {
-        Ok(mapped) => match serde_json::to_value(&mapped) {
-            Ok(_) => Mapping::Mapped,
-            Err(e) => Mapping::Failed {
-                error: format!("serialize: {e}"),
-            },
-        },
+        Ok(mapped) => serde_json::to_value(&mapped).map_err(|e| format!("serialize: {e}")),
         Err(payload) => {
             let message = payload
                 .downcast_ref::<&str>()
                 .map(|s| s.to_string())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_default();
-            Mapping::Failed {
-                error: format!("panic: {message}"),
-            }
+            Err(format!("panic: {message}"))
         }
     }
 }

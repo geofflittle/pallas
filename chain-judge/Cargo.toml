@@ -11,6 +11,7 @@ pallas-network = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed
 pallas-codec = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f" }
 pallas-traverse = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f", features = ["unstable"] }
 pallas-utxorpc = { git = "https://github.com/geofflittle/pallas", rev = "bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f", features = ["unstable"] }
+base-pallas-traverse = { package = "pallas-traverse", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c", features = ["unstable"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

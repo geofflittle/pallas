@@ -1,14 +1,28 @@
 //! The judgement of every block followed so far, kept in chain order and cut back on rollback.
 
+use std::collections::VecDeque;
+
 use pallas_network::miniprotocols::Point;
 use serde::Serialize;
 
 use crate::judge::{Judgement, Link, Mapping, Reading, block_slot_and_previous, judge};
 
-/// The judgements of the blocks followed so far, in chain order.
-#[derive(Clone, Debug, Default)]
+/// The judgements of the blocks followed so far, in chain order, with the bytes of the newest blocks and of the newest certifying block.
+#[derive(Clone, Debug)]
 pub struct Chain {
     judgements: Vec<Judgement>,
+    kept: VecDeque<(usize, Vec<u8>)>,
+    keep: usize,
+    latest_certifying: Option<(usize, Vec<u8>)>,
+}
+
+/// The number of newest blocks whose bytes a chain keeps, the length of the page's feed.
+pub const KEPT_BLOCKS: usize = 50;
+
+impl Default for Chain {
+    fn default() -> Self {
+        Chain::keeping(KEPT_BLOCKS)
+    }
 }
 
 /// The counts of each verdict over the followed blocks.
@@ -23,6 +37,32 @@ pub struct Counts {
 }
 
 impl Chain {
+    /// An empty chain that keeps the bytes of its `keep` newest blocks.
+    pub fn keeping(keep: usize) -> Self {
+        Chain {
+            judgements: Vec::new(),
+            kept: VecDeque::new(),
+            keep,
+            latest_certifying: None,
+        }
+    }
+
+    /// The judgement and bytes of the block at `index`, while its bytes are kept.
+    pub fn block(&self, index: usize) -> Option<(&Judgement, &[u8])> {
+        let bytes = self
+            .kept
+            .iter()
+            .chain(&self.latest_certifying)
+            .find(|(i, _)| *i == index)
+            .map(|(_, bytes)| bytes.as_slice())?;
+        Some((self.judgements.get(index)?, bytes))
+    }
+
+    /// The index of the newest block that carries a Leios certificate.
+    pub fn latest_certifying(&self) -> Option<usize> {
+        self.latest_certifying.as_ref().map(|(index, _)| *index)
+    }
+
     /// Judges a block that extends the chain and links its predecessor to the previous hash its header names.
     pub fn forward(&mut self, block: &[u8]) -> Result<(), String> {
         let judgement = judge(block, None)?;
@@ -30,7 +70,15 @@ impl Chain {
         if let Some(last) = self.judgements.last_mut() {
             last.link_to(Some(previous.as_deref().unwrap_or_default()));
         }
+        let index = self.judgements.len();
+        if judgement.leios_certificate == Some(true) {
+            self.latest_certifying = Some((index, block.to_vec()));
+        }
         self.judgements.push(judgement);
+        self.kept.push_back((index, block.to_vec()));
+        while self.kept.len() > self.keep {
+            self.kept.pop_front();
+        }
         Ok(())
     }
 
@@ -39,6 +87,20 @@ impl Chain {
         match point {
             Point::Origin => self.judgements.clear(),
             Point::Specific(slot, _) => self.judgements.retain(|j| j.slot <= *slot),
+        }
+        let length = self.judgements.len();
+        self.kept.retain(|(index, _)| *index < length);
+        if self
+            .latest_certifying
+            .as_ref()
+            .is_some_and(|(index, _)| *index >= length)
+        {
+            self.latest_certifying = self
+                .kept
+                .iter()
+                .rev()
+                .find(|(index, _)| self.judgements[*index].leios_certificate == Some(true))
+                .cloned();
         }
         if let Some(last) = self.judgements.last_mut() {
             last.link_to(None);
@@ -155,5 +217,44 @@ mod tests {
         chain.forward(&b[1]).unwrap();
         chain.forward(&b[2]).unwrap();
         assert_eq!(chain.counts(), counts(3, 2, 1, 1, 1, 2));
+    }
+
+    #[test]
+    fn a_chain_keeps_the_bytes_of_its_newest_blocks_only() {
+        let b = blocks();
+        let mut chain = Chain::keeping(2);
+        for block in &b {
+            chain.forward(block).unwrap();
+        }
+        assert!(chain.block(0).is_none());
+        assert_eq!(chain.block(2).map(|(_, bytes)| bytes), Some(&b[2][..]));
+        assert_eq!(chain.block(1).map(|(_, bytes)| bytes), Some(&b[1][..]));
+    }
+
+    #[test]
+    fn the_newest_certifying_block_stays_after_newer_blocks_push_it_out() {
+        let b = blocks();
+        let mut chain = Chain::keeping(1);
+        for block in &b {
+            chain.forward(block).unwrap();
+        }
+        assert_eq!(chain.latest_certifying(), Some(1));
+        let (judgement, bytes) = chain.block(1).unwrap();
+        assert_eq!(judgement.leios_certificate, Some(true));
+        assert_eq!(bytes, &b[1][..]);
+    }
+
+    #[test]
+    fn a_rollback_drops_the_bytes_of_the_blocks_it_drops() {
+        let b = blocks();
+        let mut chain = Chain::keeping(3);
+        for block in &b {
+            chain.forward(block).unwrap();
+        }
+        chain.backward(&point_of(&b[0]));
+        assert!(chain.block(1).is_none());
+        assert!(chain.block(2).is_none());
+        assert_eq!(chain.latest_certifying(), None);
+        assert!(chain.block(0).is_some());
     }
 }

@@ -29,6 +29,17 @@
   .note { color: var(--muted); font-size: 14px; }
   pre { background: #eef0f2; padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
   a { color: #1f5fa8; }
+  .title { font-weight: 600; display: block; }
+  .explain { display: block; font-size: 14px; color: var(--muted); max-width: 520px; margin-top: 3px; }
+  .feed tbody tr { cursor: pointer; }
+  .feed tbody tr:hover { background: #eef2f7; }
+  .feed tbody tr.open { background: #e3ecf7; }
+  .side td { font-size: 14px; }
+  .wrap { word-break: break-all; }
+  .fields td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; max-width: 420px; }
+  .fields tr.differs { background: #fbeeee; }
+  details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
+  pre.json { max-height: 480px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -41,7 +52,7 @@
   <table class="score">
     <thead>
       <tr>
-        <th>What pallas does with each block</th>
+        <th>What is checked</th>
         <th>Before: pallas <a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">dijkstra 1cc2fe8ba</a></th>
         <th>After: the PR stack at <a id="head-link" href="#">head</a></th>
         <th>Moved by</th>
@@ -52,6 +63,7 @@
   <p class="note">A live count covers every block of the chain from its first block to now, judged by this program since it started. A recorded count comes from the run it names.</p>
 
   <h2>Live feed</h2>
+  <p class="note">Click a block to see how each revision of pallas reads it, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
   <table class="feed">
     <thead>
       <tr><th>Height</th><th>Slot</th><th>Hash</th><th>Transactions</th><th>Leios certificate</th><th>Decode</th><th>Header hash</th><th>UTxO RPC v1</th></tr>
@@ -59,6 +71,41 @@
     <tbody id="feed"></tbody>
   </table>
   <p class="note">A block with a Leios certificate certifies an endorser block. The transactions of that endorser block arrive with it from the node, and reading them is the next milestone.</p>
+
+  <section id="detail" hidden>
+    <h2 id="detail-title">Block</h2>
+    <p class="note">The same bytes, read by pallas at the base and at the stack head, live. The hash the next block names is the hash the node gives the block.</p>
+    <table class="side">
+      <thead><tr><th></th><th>Base: pallas <span id="detail-base-rev"></span></th><th>Stack head: pallas <span id="detail-head-rev"></span></th></tr></thead>
+      <tbody id="detail-sides"></tbody>
+    </table>
+    <h2>What each revision reads</h2>
+    <p class="note">Rows where the two revisions read something different are shaded. A field one revision does not read shows as not read.</p>
+    <table class="fields">
+      <thead><tr><th>Field</th><th>Base</th><th>Stack head</th><th></th></tr></thead>
+      <tbody id="detail-fields"></tbody>
+    </table>
+    <details>
+      <summary>The UTxO RPC v1 message the stack head serves for this block</summary>
+      <pre class="json" id="detail-v1"></pre>
+    </details>
+  </section>
+
+  <h2 id="generated">Generated Dijkstra values</h2>
+  <p class="note" id="generated-summary">Loading.</p>
+  <p class="note">The values come from the cardano-ledger generator at the commit named here, kept only when the ledger's own decoder accepts them. For each, the ledger's reading and pallas's reading are flattened into paths and leaf values and compared. The comparison is one run, committed with the command that writes it.</p>
+  <h2>One value with a Leios certificate, side by side</h2>
+  <table class="fields">
+    <thead><tr><th>Path</th><th>cardano-ledger reads</th><th>pallas reads</th><th></th></tr></thead>
+    <tbody id="generated-leaves"></tbody>
+  </table>
+  <details>
+    <summary>Every generated value</summary>
+    <table>
+      <thead><tr><th>Value</th><th>Kind</th><th>Paths the ledger reads</th><th>Paths pallas reads</th><th>Readings</th></tr></thead>
+      <tbody id="generated-values"></tbody>
+    </table>
+  </details>
 
   <h2>Run it yourself</h2>
   <p>This page comes from one Rust program that follows IOG's relay from the first block and judges each block with pallas at the revision its manifest pins. With a Rust toolchain, from a clone of its repository:</p>
@@ -109,7 +156,7 @@
     const mapping = !decoded ? verdict("not decoded", "fail")
       : d.mapping.kind === "mapped" ? verdict("mapped", "pass") : verdict("fails", "fail", d.mapping.error);
     const cert = r.leios_certificate === null ? "unreadable" : r.leios_certificate ? "yes" : "no";
-    return el("tr", {}, [
+    const tr = el("tr", { className: r.index === openIndex ? "open" : "", title: "Open this block's detail" }, [
       el("td", { textContent: decoded ? d.height.toLocaleString() : "" }),
       el("td", { textContent: r.slot.toLocaleString() }),
       el("td", { className: "mono", textContent: decoded ? d.hash.slice(0, 16) : "" }),
@@ -119,6 +166,84 @@
       link,
       mapping,
     ]);
+    tr.onclick = () => { location.hash = "block/" + r.index; };
+    return tr;
+  }
+
+  let openIndex = null;
+  let openWaits = false;
+
+  function hashCell(hash, check) {
+    const words = { matches: ["is the hash the next block names", "pass"], differs: ["is not the hash the next block names", "fail"], waiting: ["waiting for the next block to name it", "wait"] };
+    const [text, cls] = words[check];
+    return el("td", {}, [el("span", { className: "mono wrap", textContent: hash }), el("span", { className: "kind " + cls, textContent: text })]);
+  }
+
+  function sideCell(s) {
+    if (s.kind === "refused") return el("td", { className: "fail" }, ["does not decode: " + s.error]);
+    return hashCell(s.hash, s.hash_check);
+  }
+
+  function showDetail(d) {
+    openIndex = d.index;
+    openWaits = d.next_names === null;
+    document.getElementById("detail").hidden = false;
+    document.getElementById("detail-title").textContent = "Block " + d.index.toLocaleString() + " at slot " + d.slot.toLocaleString();
+    document.getElementById("detail-base-rev").textContent = view ? view.base_revision : "";
+    document.getElementById("detail-head-rev").textContent = view ? view.pallas_revision : "";
+    document.getElementById("detail-sides").replaceChildren(
+      el("tr", {}, [el("td", { textContent: "Block hash" }), sideCell(d.base), sideCell(d.head)]),
+      el("tr", {}, [el("td", { textContent: "Hash the next block names" }), el("td", { colSpan: 2, className: "mono wrap", textContent: d.next_names === null ? "not yet, this is the newest block" : d.next_names })]),
+    );
+    document.getElementById("detail-fields").replaceChildren(...d.fields.map((f) =>
+      el("tr", { className: f.agreement === "differs" ? "differs" : "" }, [
+        el("td", { textContent: f.name }),
+        el("td", { className: "value", textContent: f.base === null ? "not read" : f.base }),
+        el("td", { className: "value", textContent: f.head === null ? "not read" : f.head }),
+        el("td", { className: f.agreement === "same" ? "pass" : "fail", textContent: f.agreement === "same" ? "same" : "differs" }),
+      ])));
+    document.getElementById("detail-v1").textContent = d.v1.kind === "mapped" ? JSON.stringify(d.v1.message, null, 2) : "does not map: " + d.v1.error;
+    if (view) document.getElementById("feed").replaceChildren(...view.feed.map(row));
+  }
+
+  async function openFromHash(scroll) {
+    const m = location.hash.match(/^#block\/(.+)$/);
+    if (!m) return;
+    const res = await fetch("/block/" + m[1]);
+    if (!res.ok) {
+      document.getElementById("detail").hidden = false;
+      document.getElementById("detail-title").textContent = await res.text();
+      return;
+    }
+    showDetail(await res.json());
+    if (scroll) document.getElementById("detail").scrollIntoView();
+  }
+
+  async function loadGenerated() {
+    const g = await (await fetch("/generated")).json();
+    const same = g.values.filter((v) => v.agreement === "same").length;
+    const chosen = [...new Set(g.leaves.map((l) => l.value))].join(", ");
+    document.getElementById("generated-summary").replaceChildren(
+      el("span", { className: "count " + (same === g.values.length ? "pass" : "fail"), textContent: same + " of " + g.values.length }),
+      " generated values read the same in pallas as in cardano-ledger ",
+      el("a", { href: "https://github.com/IntersectMBO/cardano-ledger/commit/" + g.ledger_commit, textContent: g.ledger_commit.slice(0, 9) }),
+      ". The value shown side by side is " + chosen + ".",
+    );
+    document.getElementById("generated-leaves").replaceChildren(...g.leaves.map((l) =>
+      el("tr", { className: l.ledger === l.pallas ? "" : "differs" }, [
+        el("td", { className: "mono", textContent: l.path }),
+        el("td", { className: "value", textContent: l.ledger }),
+        el("td", { className: "value", textContent: l.pallas }),
+        el("td", { className: l.ledger === l.pallas ? "pass" : "fail", textContent: l.ledger === l.pallas ? "same" : "differs" }),
+      ])));
+    document.getElementById("generated-values").replaceChildren(...g.values.map((v) =>
+      el("tr", {}, [
+        el("td", { className: "mono", textContent: v.name }),
+        el("td", { textContent: v.kind }),
+        el("td", { textContent: v.ledger_paths }),
+        el("td", { textContent: v.pallas_paths }),
+        el("td", { className: v.agreement === "same" ? "pass" : "fail", textContent: v.agreement === "same" ? "same" : "differ" }),
+      ])));
   }
 
   function ago(ms) {
@@ -142,13 +267,18 @@
     link.href = "https://github.com/geofflittle/pallas/commit/" + v.pallas_revision;
     link.textContent = v.pallas_revision;
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
-      el("tr", {}, [el("td", { textContent: r.item }), cell(r.base), cell(r.head), pr(r.pr)])));
+      el("tr", {}, [el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]), cell(r.base), cell(r.head), pr(r.pr)])));
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
+    document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
+    if (openIndex !== null && openWaits) openFromHash(false);
     status();
   }
 
   new EventSource("/events").onmessage = (e) => render(JSON.parse(e.data));
   setInterval(status, 1000);
+  window.addEventListener("hashchange", () => openFromHash(true));
+  openFromHash(true);
+  loadGenerated();
 </script>
 </body>
 </html>

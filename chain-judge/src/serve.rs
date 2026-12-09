@@ -3,14 +3,19 @@
 use std::convert::Infallible;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, Json};
 use axum::routing::get;
 use tokio::sync::watch;
 use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 
+use crate::chain::Chain;
+use crate::detail::{Detail, detail};
 use crate::follow::Shared;
+use crate::generated::{GENERATED, Generated};
+use crate::judge::Judgement;
 use crate::view::{View, view};
 
 /// The page, one HTML file that reads the stream.
@@ -30,6 +35,8 @@ pub fn router(served: Served) -> Router {
         .route("/", get(|| async { Html(PAGE) }))
         .route("/state", get(state))
         .route("/events", get(events))
+        .route("/block/{name}", get(block))
+        .route("/generated", get(generated))
         .with_state(served)
 }
 
@@ -42,6 +49,32 @@ async fn state(State(served): State<Served>) -> Json<View> {
     Json(current(&served))
 }
 
+/// The index, judgement and bytes of the block a path names, by its index or as `latest-certifying`, while its bytes are kept.
+fn named_block(chain: &Chain, name: &str) -> Option<(usize, Judgement, Vec<u8>)> {
+    let index = match name {
+        "latest-certifying" => chain.latest_certifying()?,
+        _ => name.parse().ok()?,
+    };
+    let (judgement, bytes) = chain.block(index)?;
+    Some((index, judgement.clone(), bytes.to_vec()))
+}
+
+async fn block(
+    State(served): State<Served>,
+    Path(name): Path<String>,
+) -> Result<Json<Detail>, (StatusCode, String)> {
+    let named = named_block(&served.shared.lock().unwrap().chain, &name);
+    let (index, judgement, bytes) = named.ok_or((
+        StatusCode::NOT_FOUND,
+        format!("block {name} is not among the blocks whose bytes the page keeps"),
+    ))?;
+    Ok(Json(detail(index, &judgement, &bytes)))
+}
+
+async fn generated() -> Json<&'static Generated> {
+    Json(&GENERATED)
+}
+
 async fn events(
     State(served): State<Served>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
@@ -51,4 +84,44 @@ async fn events(
             .unwrap_or_else(|e| Event::default().event("error").data(e.to_string())))
     });
     Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::judge::tests::fixtures;
+
+    fn followed(keep: usize) -> Chain {
+        let mut chain = Chain::keeping(keep);
+        for (block, _, _) in fixtures() {
+            chain.forward(&block).unwrap();
+        }
+        chain
+    }
+
+    #[test]
+    fn a_kept_index_names_its_block() {
+        let (index, judgement, bytes) = named_block(&followed(3), "2").unwrap();
+        assert_eq!(index, 2);
+        assert_eq!(bytes, fixtures().remove(2).0);
+        assert_eq!(judgement, judge_of(&bytes));
+    }
+
+    #[test]
+    fn latest_certifying_names_the_certifying_block() {
+        let (index, judgement, _) = named_block(&followed(1), "latest-certifying").unwrap();
+        assert_eq!(index, 1);
+        assert_eq!(judgement.leios_certificate, Some(true));
+    }
+
+    #[test]
+    fn an_index_whose_bytes_are_gone_or_a_word_that_is_no_index_names_nothing() {
+        assert!(named_block(&followed(1), "0").is_none());
+        assert!(named_block(&followed(3), "newest").is_none());
+        assert!(named_block(&Chain::default(), "latest-certifying").is_none());
+    }
+
+    fn judge_of(bytes: &[u8]) -> Judgement {
+        crate::judge::judge(bytes, None).unwrap()
+    }
 }
