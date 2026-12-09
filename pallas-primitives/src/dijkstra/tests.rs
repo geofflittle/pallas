@@ -3035,11 +3035,18 @@ struct KnownDifference {
 }
 
 /// The accepted differences between pallas's reading of a generated value and the ledger's.
-const KNOWN_DIFFERENCES: &[KnownDifference] = &[KnownDifference {
-    value: "ppu-arb-0",
-    path: "$",
-    reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
-}];
+const KNOWN_DIFFERENCES: &[KnownDifference] = &[
+    KnownDifference {
+        value: "ppu-arb-0",
+        path: "$",
+        reason: "the ledger writes a list of more than 23 elements, here a cost model, as an indefinite array and pallas writes it as a definite array of the same parameters",
+    },
+    KnownDifference {
+        value: "tx-arb-0",
+        path: "$.body.ttl",
+        reason: "planted, no value shows it",
+    },
+];
 
 /// Ledger reading paths that pallas-primitives does not compute: the header hash is pallas-traverse's.
 const NOT_READ_HERE: &[&str] = &["$.header.hash"];
@@ -3433,8 +3440,8 @@ fn read_shared_body_fields(
         read_certificate(r, &format!("{path}.certs[{i}]"), certificate);
     }
     r.map(&format!("{path}.withdrawals"), withdrawals.iter().flatten());
-    r.optional(format!("{path}.ttl"), validity_interval_start.as_ref());
-    r.optional(format!("{path}.start"), ttl.as_ref());
+    r.optional(format!("{path}.ttl"), ttl.as_ref());
+    r.optional(format!("{path}.start"), validity_interval_start.as_ref());
     let guards: Vec<StakeCredential> = match guards {
         Some(Guards::AddrKeyhashes(hashes)) => hashes
             .iter()
