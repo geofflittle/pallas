@@ -1,11 +1,16 @@
 use super::{
     AccountBalanceInterval, AccountBalanceIntervals, AuxiliaryData, Block, BlockTransaction,
-    Certificate, CostModels, DRep, EndorserBlock, GovAction, Guards, Header, MempoolTransaction,
-    NativeScript, NonEmptySet, ProposalProcedure, Set, SetArm, StakeCredential, TransactionBody,
-    TransactionOutput, Value, WitnessSet,
+    Certificate, CostModels, DRep, EbReferencesAnnouncement, EndorserBlock, GovAction, Guards,
+    Header, HeaderBody, HeaderVersionInfo, MempoolTransaction, NativeScript, NonEmptySet,
+    OperationalCert, ProposalProcedure, ProtocolParamUpdate, Set, SetArm, StakeCredential,
+    TransactionBody, TransactionOutput, Value, VrfCert, WitnessSet,
 };
+use crate::{BigInt, Nonce, NonceVariant};
 use pallas_codec::minicbor;
-use pallas_codec::utils::{KeepRaw, Nullable};
+use pallas_codec::utils::{Bytes, KeepRaw, Nullable};
+use pallas_crypto::hash::{Hash, Hasher};
+use proptest::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 type BlockWrapper<'b> = (u16, Block<'b>);
 
@@ -116,9 +121,8 @@ fn block_of(name: &str) -> Block<'static> {
     block
 }
 
-fn header_of(name: &str) -> Header {
-    let block = block_of(name);
-    minicbor::decode(block.header.raw_cbor()).unwrap()
+fn header_of(name: &str) -> Header<'static> {
+    block_of(name).header.unwrap()
 }
 
 #[test]
@@ -298,6 +302,204 @@ fn transactions_with_indefinite_length_byte_strings_decode_and_keep_their_ids() 
     }
 }
 
+/// Musashi headers, provenance in `test_data/dijkstra-fixtures.md`.
+const MUSASHI_HEADERS: &[(&str, &str)] = &[
+    (
+        "musashi-9727",
+        include_str!("../../../test_data/musashi-9727.header"),
+    ),
+    (
+        "musashi-11726",
+        include_str!("../../../test_data/musashi-11726.header"),
+    ),
+    (
+        "musashi-12504",
+        include_str!("../../../test_data/musashi-12504.header"),
+    ),
+    (
+        "musashi-13449",
+        include_str!("../../../test_data/musashi-13449.header"),
+    ),
+];
+
+/// The node's reading of each header in a readings file, as the CBOR of each column, by header name.
+fn header_readings(
+    file: &'static str,
+) -> BTreeMap<&'static str, BTreeMap<&'static str, &'static str>> {
+    let mut lines = file.lines();
+    let columns = lines
+        .next()
+        .unwrap_or_default()
+        .split(' ')
+        .collect::<Vec<_>>();
+    lines
+        .map(|line| {
+            let fields = line.split(' ').collect::<Vec<_>>();
+            assert_eq!(
+                fields.len(),
+                columns.len(),
+                "{}: a field for each column",
+                fields[0]
+            );
+            (
+                fields[0],
+                columns[1..]
+                    .iter()
+                    .copied()
+                    .zip(fields[1..].iter().copied())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The CBOR of a value, as lowercase hex.
+fn cbor_hex<T: minicbor::Encode<()>>(value: &T) -> String {
+    hex::encode(minicbor::to_vec(value).unwrap())
+}
+
+/// The ledger's leader value, the natural number whose big endian bytes are a leader output.
+fn leader_value(output: &[u8; 32]) -> BigInt {
+    let start = output
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(output.len());
+    BigInt::BigUInt(output[start..].to_vec().into())
+}
+
+/// The ledger's nonce value, the Blake2b-256 of a nonce output.
+fn nonce_value(output: &[u8]) -> Nonce {
+    Nonce {
+        variant: NonceVariant::Nonce,
+        hash: Some(Hasher::<256>::hash(output)),
+    }
+}
+
+#[test]
+fn dijkstra_headers_read_as_the_node_reads_them() {
+    let readings = header_readings(include_str!(
+        "../../../test_data/musashi-header-readings.txt"
+    ));
+    let headers = MUSASHI_HEADERS
+        .iter()
+        .map(|(name, header_hex)| (*name, hex::decode(header_hex).unwrap()))
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        readings.keys().collect::<Vec<_>>(),
+        headers.keys().collect::<Vec<_>>(),
+        "a reading for each header"
+    );
+
+    for (name, bytes) in &headers {
+        let header: KeepRaw<Header> = minicbor::decode(bytes)
+            .unwrap_or_else(|e| panic!("{name} should decode as a Dijkstra header: {e}"));
+        let Header {
+            header_body,
+            body_signature,
+        } = &*header;
+        let HeaderBody {
+            block_number,
+            slot,
+            prev_hash,
+            issuer_vkey,
+            vrf_vkey,
+            vrf_result: VrfCert(vrf_output, vrf_proof),
+            block_body_size,
+            block_body_hash,
+            operational_cert:
+                OperationalCert {
+                    operational_cert_hot_vkey,
+                    operational_cert_sequence_number,
+                    operational_cert_kes_period,
+                    operational_cert_sigma,
+                },
+            header_version_info,
+            block_body_contains_leios_cert,
+            eb_references_announcement,
+        } = &**header_body;
+        let values = vec![
+            (
+                "leader_vrf_output()",
+                "leader_value",
+                cbor_hex(&leader_value(
+                    &header_body.leader_vrf_output().try_into().unwrap_or_else(
+                        |output: Vec<u8>| {
+                            panic!("{name}: leader_vrf_output() of {} bytes", output.len())
+                        },
+                    ),
+                )),
+            ),
+            (
+                "nonce_vrf_output()",
+                "nonce_value",
+                cbor_hex(&nonce_value(&header_body.nonce_vrf_output())),
+            ),
+            ("block_number", "block_no", cbor_hex(block_number)),
+            ("slot", "slot", cbor_hex(slot)),
+            ("prev_hash", "prev", cbor_hex(prev_hash)),
+            ("issuer_vkey", "issuer_vk", cbor_hex(issuer_vkey)),
+            ("vrf_vkey", "vrf_vk", cbor_hex(vrf_vkey)),
+            ("vrf_result output", "vrf_output", cbor_hex(vrf_output)),
+            ("vrf_result proof", "vrf_proof", cbor_hex(vrf_proof)),
+            ("block_body_size", "body_size", cbor_hex(block_body_size)),
+            ("block_body_hash", "body_hash", cbor_hex(block_body_hash)),
+            (
+                "operational_cert_hot_vkey",
+                "ocert_hot_vk",
+                cbor_hex(operational_cert_hot_vkey),
+            ),
+            (
+                "operational_cert_sequence_number",
+                "ocert_n",
+                cbor_hex(operational_cert_sequence_number),
+            ),
+            (
+                "operational_cert_kes_period",
+                "ocert_kes_period",
+                cbor_hex(operational_cert_kes_period),
+            ),
+            (
+                "operational_cert_sigma",
+                "ocert_sigma",
+                cbor_hex(operational_cert_sigma),
+            ),
+            (
+                "header_version_info",
+                "version",
+                cbor_hex(header_version_info),
+            ),
+            (
+                "block_body_contains_leios_cert",
+                "leios_cert",
+                cbor_hex(block_body_contains_leios_cert),
+            ),
+            (
+                "eb_references_announcement",
+                "eb",
+                cbor_hex(eb_references_announcement),
+            ),
+            ("body_signature", "sig", cbor_hex(body_signature)),
+        ];
+
+        let reading = &readings[name];
+        assert_eq!(
+            values
+                .iter()
+                .map(|(_, column, _)| *column)
+                .collect::<BTreeSet<_>>(),
+            reading
+                .keys()
+                .copied()
+                .filter(|column| *column != "hash")
+                .collect(),
+            "{name}: each column of the reading but the header hash, which pallas-traverse computes, is compared"
+        );
+        for (accessor, column, pallas) in values {
+            assert_eq!(pallas, reading[column], "{name}: {accessor}");
+        }
+    }
+}
+
 /// Transactions holding a PlutusV4 witness script, in their own witness set or a sub transaction's.
 const V4_WITNESS_TXS: &[(&str, &str)] = &[
     (
@@ -384,13 +586,13 @@ fn dijkstra_header_is_not_a_babbage_header() {
         let leios_tail = minicbor::to_vec(as_dijkstra.header_body.block_body_contains_leios_cert)
             .unwrap()
             .len()
-            + minicbor::to_vec(&as_dijkstra.header_body.eb_announcement)
+            + minicbor::to_vec(&as_dijkstra.header_body.eb_references_announcement)
                 .unwrap()
                 .len();
         assert_eq!(
             raw.len() - babbage_bytes.len(),
             leios_tail,
-            "{name}: the dropped tail should be exactly block_body_contains_leios_cert plus eb_announcement"
+            "{name}: the dropped tail should be exactly block_body_contains_leios_cert plus eb_references_announcement"
         );
 
         assert_eq!(minicbor::to_vec(&as_dijkstra).unwrap(), raw);
@@ -399,19 +601,19 @@ fn dijkstra_header_is_not_a_babbage_header() {
     let empty: Header = header_of("dijkstra1");
     assert!(!empty.header_body.block_body_contains_leios_cert);
     assert!(matches!(
-        empty.header_body.eb_announcement,
+        empty.header_body.eb_references_announcement,
         crate::Nullable::Null
     ));
 
     let populated: Header = header_of("dijkstra8");
     assert!(populated.header_body.block_body_contains_leios_cert);
     assert!(matches!(
-        populated.header_body.eb_announcement,
+        populated.header_body.eb_references_announcement,
         crate::Nullable::Some(_)
     ));
 
     let width = |h: &Header| {
-        minicbor::to_vec(&h.header_body.eb_announcement)
+        minicbor::to_vec(&h.header_body.eb_references_announcement)
             .unwrap()
             .len()
     };
@@ -624,8 +826,9 @@ const ABSENT_RULES: &[&str] = &[
     "transaction",
     // Renamed to `mempool_transaction`.
     "transaction_mempool",
-    // Renamed to `eb_announcement`.
+    // Renamed to `eb_announcement`, then to `eb_references_announcement`.
     "leios_announcement",
+    "eb_announcement",
     // Renamed to `bls_key`.
     "leios_key",
     // Deleted with `redeemers`' array arm.
@@ -659,8 +862,10 @@ const NOT_RULES: &[&str] = &[
     "deposit",
     "eb_hash",
     "eb_size",
+    "highest_supported_major_version",
     "is_valid",
     "pledge",
+    "self_reported_software_tag",
     "signers",
     "success",
     "ttl",
@@ -898,6 +1103,337 @@ fn every_leios_fetch_citation_matches_the_leios_fetch_messages() {
     assert!(!defines_rule(LEIOS_FETCH_CDDL, "block_body"));
 }
 
+const BABBAGE_MODEL_RS: &str = include_str!("../babbage/model.rs");
+
+/// The text of the CDDL rule `name` in `text`, from its name to the next blank line, with comments removed.
+fn rule_text(text: &str, name: &str) -> Option<String> {
+    let mut lines = text.lines().skip_while(|line| {
+        !line
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    });
+    let first = lines.next()?;
+    Some(
+        std::iter::once(first)
+            .chain(lines.take_while(|line| !line.trim().is_empty()))
+            .map(|line| line.split(';').next().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// The entries of the CDDL array rule `name` in `text`, in order, as each one's member name, if it has one, and its type.
+fn rule_entries(text: &str, name: &str) -> Option<Vec<(Option<String>, String)>> {
+    let rule = rule_text(text, name)?;
+    let inner = rule
+        .split_once('=')?
+        .1
+        .trim()
+        .strip_prefix('[')?
+        .strip_suffix(']')?;
+
+    let mut entries = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (i, c) in inner.char_indices() {
+        match c {
+            '[' | '(' | '{' => depth += 1,
+            ']' | ')' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                entries.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    entries.push(&inner[start..]);
+
+    Some(
+        entries
+            .into_iter()
+            .map(|entry| match entry.split_once(':') {
+                Some((member, ty)) => (Some(member.trim().to_string()), ty.trim().to_string()),
+                None => (None, entry.trim().to_string()),
+            })
+            .collect(),
+    )
+}
+
+/// The fields of the struct `name` in the Rust source `text`, in order, as each one's CBOR index, name and type.
+fn struct_fields(text: &str, name: &str) -> Option<Vec<(usize, String, String)>> {
+    let opening = format!("pub struct {name} {{");
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != opening);
+    lines.next()?;
+
+    let mut fields = Vec::new();
+    let mut index = None;
+    for line in lines.take_while(|line| *line != "}") {
+        if let Some(rest) = line
+            .strip_prefix("#[n(")
+            .or_else(|| line.strip_prefix("#[b("))
+        {
+            index = rest.split(')').next().and_then(|n| n.parse().ok());
+        } else if let Some((field, ty)) = line
+            .strip_prefix("pub ")
+            .and_then(|rest| rest.split_once(':'))
+        {
+            fields.push((
+                index.take()?,
+                field.trim().to_string(),
+                ty.trim().trim_end_matches(',').to_string(),
+            ));
+        }
+    }
+
+    Some(fields)
+}
+
+/// The upper camel case form of a snake case rule name.
+fn upper_camel(rule: &str) -> String {
+    rule.split('_')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|first| first.to_ascii_uppercase().to_string() + chars.as_str())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// Each place where a struct's fields differ by position from a rule's entries, each field named by the prefix and the entry's member name.
+fn field_differences(
+    fields: &[(usize, String, String)],
+    entries: &[(Option<String>, String)],
+    prefix: &str,
+) -> Vec<String> {
+    let mut differences = Vec::new();
+    if fields.len() != entries.len() {
+        differences.push(format!(
+            "{} fields for {} entries",
+            fields.len(),
+            entries.len()
+        ));
+    }
+
+    for (position, entry) in entries.iter().enumerate() {
+        // A bare entry names both the field and its type.
+        let (expected_name, expected_type) = match entry {
+            (Some(member), _) => (format!("{prefix}{member}"), None),
+            (None, rule) => (format!("{prefix}{rule}"), Some(upper_camel(rule))),
+        };
+        let expected = match &expected_type {
+            Some(ty) => format!("{expected_name}: {ty}"),
+            None => expected_name.clone(),
+        };
+        match fields.iter().find(|(index, _, _)| *index == position) {
+            None => differences.push(format!(
+                "no field at index {position}, where the rule has {expected}"
+            )),
+            Some((_, name, ty)) => {
+                if *name != expected_name || expected_type.as_ref().is_some_and(|t| t != ty) {
+                    differences.push(format!(
+                        "index {position} is {name}: {ty}, where the rule has {expected}"
+                    ));
+                }
+            }
+        }
+    }
+
+    differences
+}
+
+#[test]
+fn header_types_name_their_fields_as_the_ledger_rules_do() {
+    let pairs = [
+        ("HeaderBody", MODEL_RS, "header_body", ""),
+        ("HeaderVersionInfo", MODEL_RS, "header_version_info", ""),
+        (
+            "EbReferencesAnnouncement",
+            MODEL_RS,
+            "eb_references_announcement",
+            "",
+        ),
+        // Every Praos era shares this type, and its field names carry the rule name as a prefix.
+        (
+            "OperationalCert",
+            BABBAGE_MODEL_RS,
+            "operational_cert",
+            "operational_cert_",
+        ),
+    ];
+
+    let mut differences = Vec::new();
+    for (ty, source, rule, prefix) in pairs {
+        let Some(entries) = rule_entries(DEFS_CDDL, rule) else {
+            differences.push(format!("defs.cddl defines no array rule {rule}"));
+            continue;
+        };
+        let Some(fields) = struct_fields(source, ty) else {
+            differences.push(format!("no struct {ty} with a CBOR index on each field"));
+            continue;
+        };
+        differences.extend(
+            field_differences(&fields, &entries, prefix)
+                .into_iter()
+                .map(|difference| format!("{ty} against {rule}: {difference}")),
+        );
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+
+    // `OperationalCert` read without its prefix differs from the rule.
+    let entries = rule_entries(DEFS_CDDL, "operational_cert").unwrap();
+    let fields = struct_fields(BABBAGE_MODEL_RS, "OperationalCert").unwrap();
+    assert!(!field_differences(&fields, &entries, "").is_empty());
+}
+
+const FIXTURES_MD: &str = include_str!("../../../test_data/dijkstra-fixtures.md");
+
+/// The ledger commit a vendored CDDL file names on its first line.
+fn copied_from(text: &str) -> Option<&str> {
+    text.lines()
+        .next()?
+        .strip_prefix("; Copied from cardano-ledger commit ")?
+        .strip_suffix(',')
+}
+
+/// The ledger commit the fixtures record gives for the Musashi header readings.
+fn musashi_readings_commit() -> Option<&'static str> {
+    let section = FIXTURES_MD.split_once("\n## Musashi headers\n")?.1;
+    let section = section.split("\n## ").next()?;
+    let readings = section.split_once("\n### Header readings\n")?.1;
+    let row = readings
+        .lines()
+        .find(|line| line.starts_with("| ledger commit |"))?;
+    row.split('`').nth(1)
+}
+
+#[test]
+fn the_header_body_rule_is_from_the_ledger_the_musashi_readings_were_taken_at() {
+    let readings = musashi_readings_commit()
+        .expect("the fixtures record names the ledger commit of the Musashi header readings");
+
+    assert!(defines_rule(DEFS_CDDL, "header_body"));
+    assert_eq!(
+        copied_from(DEFS_CDDL),
+        Some(readings),
+        "defs.cddl defines header_body at another ledger commit than the Musashi header readings"
+    );
+}
+
+/// Byte strings of the one length `defs.cddl` gives a header field.
+fn bytes_of(len: usize) -> impl Strategy<Value = Bytes> {
+    prop::collection::vec(any::<u8>(), len).prop_map(Bytes::from)
+}
+
+/// Values of `hash32` (`defs.cddl`).
+fn hashes() -> impl Strategy<Value = Hash<32>> {
+    any::<[u8; 32]>().prop_map(Hash::from)
+}
+
+/// Values of `uint .size 8`, the CBOR head boundaries and the maximum beside a uniform draw.
+fn u64s() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        Just(0),
+        Just(1),
+        Just(23),
+        Just(24),
+        Just(u64::from(u32::MAX)),
+        Just(1 << 32),
+        Just(u64::MAX),
+        any::<u64>(),
+    ]
+}
+
+/// Values of `uint .size 4`, the CBOR head boundaries and the maximum beside a uniform draw.
+fn u32s() -> impl Strategy<Value = u32> {
+    prop_oneof![
+        Just(0),
+        Just(1),
+        Just(23),
+        Just(24),
+        Just(u32::MAX),
+        any::<u32>()
+    ]
+}
+
+/// Header bodies, each field within the size or range `defs.cddl` gives it.
+fn header_bodies() -> impl Strategy<Value = HeaderBody> {
+    let vrf_results =
+        (bytes_of(64), bytes_of(80)).prop_map(|(output, proof)| VrfCert(output, proof));
+    let operational_certs = (bytes_of(32), u64s(), u64s(), bytes_of(64)).prop_map(
+        |(hot_vkey, sequence_number, kes_period, sigma)| OperationalCert {
+            operational_cert_hot_vkey: hot_vkey,
+            operational_cert_sequence_number: sequence_number,
+            operational_cert_kes_period: kes_period,
+            operational_cert_sigma: sigma,
+        },
+    );
+    let versions = (u32s(), u32s()).prop_map(
+        |(highest_supported_major_version, self_reported_software_tag)| HeaderVersionInfo {
+            highest_supported_major_version,
+            self_reported_software_tag,
+        },
+    );
+    let eb_references_announcements = prop_oneof![
+        (hashes(), u32s()).prop_map(|(eb_hash, eb_size)| Nullable::Some(
+            EbReferencesAnnouncement { eb_hash, eb_size }
+        )),
+        Just(Nullable::Null),
+    ];
+    (
+        (u64s(), u64s(), prop::option::of(hashes())),
+        (bytes_of(32), bytes_of(32), vrf_results),
+        (u32s().prop_map(u64::from), hashes()),
+        (operational_certs, versions),
+        (any::<bool>(), eb_references_announcements),
+    )
+        .prop_map(
+            |(
+                (block_number, slot, prev_hash),
+                (issuer_vkey, vrf_vkey, vrf_result),
+                (block_body_size, block_body_hash),
+                (operational_cert, header_version_info),
+                (block_body_contains_leios_cert, eb_references_announcement),
+            )| HeaderBody {
+                block_number,
+                slot,
+                prev_hash,
+                issuer_vkey,
+                vrf_vkey,
+                vrf_result,
+                block_body_size,
+                block_body_hash,
+                operational_cert,
+                header_version_info,
+                block_body_contains_leios_cert,
+                eb_references_announcement,
+            },
+        )
+}
+
+/// Headers whose body signature is the `kes_signature` length `defs.cddl` gives.
+fn headers() -> impl Strategy<Value = Header<'static>> {
+    (header_bodies(), bytes_of(448)).prop_map(|(header_body, body_signature)| Header {
+        header_body: header_body.into(),
+        body_signature,
+    })
+}
+
+proptest! {
+    #[test]
+    fn header_round_trips_through_cbor(header in headers()) {
+        let bytes = minicbor::to_vec(&header).unwrap();
+        let decoded: Header = minicbor::decode(&bytes).unwrap();
+        prop_assert_eq!(&*decoded.header_body, &*header.header_body);
+        prop_assert_eq!(&decoded.body_signature, &header.body_signature);
+        prop_assert_eq!(minicbor::to_vec(&decoded).unwrap(), bytes);
+    }
+}
+
 #[test]
 fn conway_header_is_refused_as_dijkstra() {
     let conway = hex::decode(include_str!("../../../test_data/conway1.block")).unwrap();
@@ -953,6 +1489,34 @@ fn a_proposal_keeps_the_dijkstra_parameter_keys() {
         ),
         other => panic!("expected a parameter change action, found {other:?}"),
     }
+}
+
+#[test]
+fn a_parameter_update_re_encodes_every_key_and_each_nil() {
+    let cases = [
+        // Key 38 set to a value, the shape every earlier key has.
+        ("38 set", "a11826d81e820301"),
+        // Keys 49 to 56, with 50 and 54 as tag 30 rationals.
+        (
+            "49 to 56",
+            "a8183118711832d81e8207031833187218341873183518741836d81e8201091837187518381876",
+        ),
+        // Keys 38 and 53 set to nil, which the CDDL admits for those two keys alone.
+        ("38 and 53 nil", "a21826f61835f6"),
+    ];
+
+    let mut lost = Vec::new();
+    for (label, hex_str) in cases {
+        let bytes = hex::decode(hex_str).unwrap();
+        let update: ProtocolParamUpdate = minicbor::decode(&bytes)
+            .unwrap_or_else(|e| panic!("{label}: the update did not decode: {e:?}"));
+        let encoded = hex::encode(minicbor::to_vec(&update).unwrap());
+        if encoded != hex_str {
+            lost.push((label, encoded));
+        }
+    }
+
+    assert_eq!(lost, vec![], "these updates lost a key on re-encode");
 }
 
 /// `pool_params` carries `? bls_key : bls_key/ nil` (`defs.cddl`) between
@@ -1282,7 +1846,7 @@ fn a_block_carrying_both_leios_fields_reads_both() {
         "a BLS12-381 signature is 48 bytes"
     );
 
-    let crate::Nullable::Some(announcement) = &header.header_body.eb_announcement else {
+    let crate::Nullable::Some(announcement) = &header.header_body.eb_references_announcement else {
         panic!("dijkstra8 must carry an endorser block announcement");
     };
     assert_eq!(
@@ -1308,7 +1872,10 @@ fn a_certificate_travels_without_an_announcement() {
 
     assert!(header.header_body.block_body_contains_leios_cert);
     assert!(
-        matches!(header.header_body.eb_announcement, crate::Nullable::Null),
+        matches!(
+            header.header_body.eb_references_announcement,
+            crate::Nullable::Null
+        ),
         "dijkstra9 is the block that certifies without announcing"
     );
 
@@ -1340,7 +1907,9 @@ fn a_certificate_travels_without_an_announcement() {
         crate::Nullable::Null
     ));
     assert!(matches!(
-        header_of("dijkstra11").header_body.eb_announcement,
+        header_of("dijkstra11")
+            .header_body
+            .eb_references_announcement,
         crate::Nullable::Null
     ));
     assert!(
@@ -1350,7 +1919,7 @@ fn a_certificate_travels_without_an_announcement() {
     );
 }
 
-/// `eb_announcement = [eb_hash : hash32, eb_size : uint .size 4]` (`defs.cddl`).
+/// `eb_references_announcement = [eb_hash : hash32, eb_size : uint .size 4]` (`defs.cddl`).
 /// dijkstra15 announces 71103 bytes, past what two bytes hold, so the size is
 /// written as a five byte uint where dijkstra8's 39495 is a three byte one.
 #[test]
@@ -1367,7 +1936,8 @@ fn an_announced_size_reaches_the_five_byte_uint() {
         let block = block_of(name);
         let header = header_of(name);
 
-        let crate::Nullable::Some(announcement) = &header.header_body.eb_announcement else {
+        let crate::Nullable::Some(announcement) = &header.header_body.eb_references_announcement
+        else {
             panic!("{name} must carry an endorser block announcement");
         };
         assert_eq!(announcement.eb_size, size, "{name}: the announced size");
@@ -1789,6 +2359,66 @@ fn an_account_balance_interval_is_two_elements_or_none() {
         assert!(
             err.to_string().contains("account_balance_interval"),
             "the {name} array was refused for some other reason: {err}"
+        );
+    }
+}
+
+/// Provenance for this fixture is in `test_data/dijkstra-generated.md`.
+const VERSION_INFO_BLOCK: &str =
+    include_str!("../../../test_data/dijkstra-generated/block-header-version-info.hex");
+
+/// The version info of the generated block's header, as hex.
+const VERSION_INFO: &str = "821a3be658c11aeb03cba5";
+
+fn generated_header_hex() -> String {
+    let block = hex::decode(VERSION_INFO_BLOCK.trim()).unwrap();
+    let mut d = minicbor::Decoder::new(&block);
+    d.array().unwrap();
+    let start = d.position();
+    d.skip().unwrap();
+    hex::encode(&block[start..d.position()])
+}
+
+#[test]
+fn a_version_info_in_an_indefinite_array_reads_to_its_break() {
+    let header = generated_header_hex();
+    let bytes = hex::decode(header.replace(VERSION_INFO, "9f1a3be658c11aeb03cba5ff")).unwrap();
+    let mut d = minicbor::Decoder::new(&bytes);
+    let header: Header = d.decode().expect("an indefinite version info must decode");
+    assert_eq!(d.position(), bytes.len());
+    let info = &header.header_body.header_version_info;
+    assert_eq!(info.highest_supported_major_version, 1004951745);
+    assert_eq!(info.self_reported_software_tag, 3942894501);
+}
+
+#[test]
+fn a_version_info_field_past_four_bytes_is_refused() {
+    let header = generated_header_hex();
+    assert_eq!(header.matches(VERSION_INFO).count(), 1);
+    let at = header.find(VERSION_INFO).unwrap() / 2;
+
+    let widest = hex::decode(header.replace(VERSION_INFO, "821affffffff1affffffff")).unwrap();
+    minicbor::decode::<Header>(&widest).expect("both fields at u32::MAX must decode");
+
+    for (field, info, position) in [
+        (
+            "highest_supported_major_version",
+            "821b00000001000000001aeb03cba5",
+            at + 1,
+        ),
+        (
+            "self_reported_software_tag",
+            "821a3be658c11b0000000100000000",
+            at + 6,
+        ),
+    ] {
+        let mutated = hex::decode(header.replace(VERSION_INFO, info)).unwrap();
+        let err =
+            minicbor::decode::<Header>(&mutated).expect_err("a field of 2^32 must not decode");
+        assert_eq!(
+            err.position(),
+            Some(position),
+            "{field} was refused somewhere else: {err}"
         );
     }
 }
