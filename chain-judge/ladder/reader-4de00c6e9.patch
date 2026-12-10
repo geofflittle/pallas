@@ -1,0 +1,11 @@
+--- ladder-assembled.rs	2026-12-10 00:35:30
++++ ladder-4de00c6e9.rs	2026-12-10 00:37:36
+@@ -1694,7 +1694,7 @@
+         header_version_info,
+         block_body_contains_leios_cert,
+         eb_references_announcement,
+-    } = &**header_body;
++    } = &*header_body;
+     r.leaf(format!("{path}.block_no"), block_number);
+     r.leaf(format!("{path}.slot"), slot);
+     r.leaf(format!("{path}.prev"), prev_hash);

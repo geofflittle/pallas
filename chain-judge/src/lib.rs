@@ -5,6 +5,7 @@ pub mod detail;
 pub mod follow;
 pub mod generated;
 pub mod judge;
+pub mod ladder;
 pub mod marks;
 pub mod serve;
 pub mod view;

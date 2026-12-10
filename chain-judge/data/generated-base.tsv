@@ -1,0 +1,36 @@
+block-arb-8	differs	914	$.txs[0].body.proposals[1].action.update.perasBootstrapRound.fields[0].tag $.txs[0].body.proposals[1].action.update.perasBootstrapRound.fields[0].v $.txs[0].bod
+block-cddl-0	refused	914	decode error at position 442: invalid 2-tuple length
+block-cddl-1	refused	914	decode error at position 401: invalid 2-tuple length
+block-cddl-12	refused	914	decode error at position 439: invalid 2-tuple length
+block-cddl-13	refused	914	decode error at position 407: invalid 2-tuple length
+block-cddl-16	refused	914	decode error at position 441: invalid 2-tuple length
+block-cddl-17	refused	914	decode error at position 401: invalid 2-tuple length
+block-cddl-26	refused	914	decode error at position 405: invalid 2-tuple length
+block-cddl-27	refused	914	decode error at position 444: invalid 2-tuple length
+block-cddl-28	refused	914	decode error at position 407: invalid 2-tuple length
+block-cddl-5	refused	914	decode error at position 439: invalid 2-tuple length
+body-arb-4	differs	914	$.sub_txs[2].value.body.proposals[2].action.update.perasBootstrapRound.ix $.sub_txs[2].value.body.proposals[2].action.update.perasBootstrapRound.tag $.sub_txs[2
+body-arb-5	differs	914	$.proposals[5].action.update.perasCertBoost.tag $.proposals[5].action.update.perasCertBoost.v $.proposals[5].action.update.perasHealingFactor.items[0].tag $.pro
+body-arb-7	differs	914	$.sub_txs[0].value.body.proposals[2].action.update.perasCertBoost.tag $.sub_txs[0].value.body.proposals[2].action.update.perasCertBoost.v $.sub_txs[0].value.bod
+body-arb-8	differs	914	$.proposals[3].action.update.perasBootstrapRound.ix $.proposals[3].action.update.perasBootstrapRound.tag $.proposals[3].action.update.perasHealingFactor.items[0
+body-arb-9	differs	914	$.proposals[1].action.update.perasMinCandidateBlockAge.tag $.proposals[1].action.update.perasMinCandidateBlockAge.v $.proposals[1].action.update.perasTargetComm
+body-cddl-15	refused	875	assertion `left == right` failed: bf009fff0180021b0bbf44c98573f593031b0796387e1cd6698b049f9f0e9f005f581c67c560fc8f1b69d919cd328142feb4e08fc95d50d595ff2b0ecad748
+body-cddl-17	refused	875	unexpected type break at position 138: expected array
+body-cddl-19	refused	875	assertion `left == right` failed: bf009f9f5820aaae90f057f8235b98d6346d19bbb905c932f5edd112f273785aa5b09168364119b1f6ffff0184bf0058204100000001000101010000010100
+body-cddl-25	refused	875	assertion `left == right` failed: a4009fff019fbf0058204100010100010001000001000000000001010000010000000001010100010000019f1b47838e079ec54675bf581c54353801e44e7e
+body-cddl-26	refused	875	assertion `left == right` failed: bf00839f5f5820608d3b0e55460cbb8f7c727eb61793e113ca88d0fbca0461efc5e1f0a71f9390ff192394ff9f5f582076f128f4835139e472aa18a0cd319e
+body-cddl-29	refused	875	unexpected type break at position 795: expected array
+body-cddl-7	refused	875	unexpected type break at position 459: expected i64
+ppu-arb-0	differs	914	$.perasBootstrapRound.fields[0].tag $.perasBootstrapRound.fields[0].v $.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasMinCandidateBlockAge.tag $.peras
+ppu-arb-1	differs	914	$.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.perasHealingFactor.items[1].tag $.perasHealingFactor.items[1].v $.perasHealingFactor.tag $.p
+ppu-arb-2	differs	914	$.perasBootstrapRound.fields[0].tag $.perasBootstrapRound.fields[0].v $.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasHealingFactor.items[0].tag $.per
+ppu-arb-3	differs	914	$.maxPledgeLeverage.ix $.maxPledgeLeverage.tag $.perasCertBoost.tag $.perasCertBoost.v $.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.peras
+ppu-arb-4	differs	914	$.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.perasHealingFactor.items[1].tag $.perasHealingFactor.items[1].v $.perasHealingFactor.tag $.p
+ppu-arb-5	differs	914	$.maxPledgeLeverage.ix $.maxPledgeLeverage.tag $.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasCertBoost.tag $.perasCertBoost.v $.perasMinCandidateBlo
+ppu-arb-6	differs	914	$.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasCertBoost.tag $.perasCertBoost.v $.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.p
+ppu-arb-7	differs	914	$.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.perasHealingFactor.items[1].tag $.perasHe
+ppu-arb-8	differs	914	$.maxPledgeLeverage.ix $.maxPledgeLeverage.tag $.perasCertBoost.tag $.perasCertBoost.v $.perasHealingFactor.items[0].tag $.perasHealingFactor.items[0].v $.peras
+ppu-arb-9	differs	914	$.maxPledgeLeverage.ix $.maxPledgeLeverage.tag $.perasBootstrapRound.ix $.perasBootstrapRound.tag $.perasCertBoost.tag $.perasCertBoost.v $.perasHealingFactor.i
+tx-arb-2	differs	914	$.body.sub_txs[0].value.body.proposals[0].action.update.perasBootstrapRound.fields[0].tag $.body.sub_txs[0].value.body.proposals[0].action.update.perasBootstrap
+tx-arb-7	differs	914	$.body.proposals[1].action.update.perasHealingFactor.items[0].tag $.body.proposals[1].action.update.perasHealingFactor.items[0].v $.body.proposals[1].action.upd
+tx-arb-8	differs	914	$.body.proposals[0].action.update.perasMinCandidateBlockAge.tag $.body.proposals[0].action.update.perasMinCandidateBlockAge.v $.body.proposals[0].action.update.

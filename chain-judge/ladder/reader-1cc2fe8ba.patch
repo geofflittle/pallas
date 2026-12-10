@@ -1,0 +1,96 @@
+--- ladder-assembled.rs	2026-12-10 00:35:30
++++ ladder-1cc2fe8ba.rs	2026-12-10 00:36:23
+@@ -553,14 +553,6 @@
+         max_endorser_block_txs_size,
+         max_endorser_block_execution_units,
+         max_ref_script_size_per_endorser_block,
+-        peras_min_candidate_block_age,
+-        peras_healing_factor,
+-        peras_cert_boost,
+-        peras_target_committee_size,
+-        peras_bootstrap_round,
+-        peras_quorum_threshold_safety_margin,
+-        ref_inputs_cost_per_multi_asset_byte,
+-        ref_inputs_cost_per_datum_byte,
+     } = update;
+     let ints = [
+         ("txFeePerByte", minfee_a),
+@@ -602,14 +594,6 @@
+             "maxRefScriptSizePerEndorserBlock",
+             max_ref_script_size_per_endorser_block,
+         ),
+-        ("perasMinCandidateBlockAge", peras_min_candidate_block_age),
+-        ("perasCertBoost", peras_cert_boost),
+-        ("perasTargetCommitteeSize", peras_target_committee_size),
+-        (
+-            "refInputsCostPerMultiAssetByte",
+-            ref_inputs_cost_per_multi_asset_byte,
+-        ),
+-        ("refInputsCostPerDatumByte", ref_inputs_cost_per_datum_byte),
+     ];
+     for (name, value) in ints {
+         if let Some(value) = value {
+@@ -624,11 +608,6 @@
+         ("refScriptCostMultiplier", ref_script_cost_multiplier),
+         ("minPoolMargin", min_pool_margin),
+         ("leiosQuorumStakeThreshold", leios_quorum_stake_threshold),
+-        ("perasHealingFactor", peras_healing_factor),
+-        (
+-            "perasQuorumThresholdSafetyMargin",
+-            peras_quorum_threshold_safety_margin,
+-        ),
+     ];
+     for (name, value) in ratios {
+         if let Some(value) = value {
+@@ -734,15 +713,6 @@
+             })
+         }
+         Some(_) => absent(r, "maxPledgeLeverage"),
+-        None => {}
+-    }
+-    match peras_bootstrap_round {
+-        Some(Nullable::Some(round)) => {
+-            read_data_constr(r, &format!("{path}.perasBootstrapRound"), 0, |r, field| {
+-                read_data_int(r, field, round)
+-            })
+-        }
+-        Some(_) => absent(r, "perasBootstrapRound"),
+         None => {}
+     }
+ }
+@@ -1691,10 +1661,10 @@
+                 operational_cert_kes_period,
+                 operational_cert_sigma,
+             },
+-        header_version_info,
++        protocol_version: (highest_supported_major_version, self_reported_software_tag),
+         block_body_contains_leios_cert,
+-        eb_references_announcement,
+-    } = &**header_body;
++        eb_announcement,
++    } = &*header_body;
+     r.leaf(format!("{path}.block_no"), block_number);
+     r.leaf(format!("{path}.slot"), slot);
+     r.leaf(format!("{path}.prev"), prev_hash);
+@@ -1725,10 +1695,6 @@
+         operational_cert_kes_period,
+     );
+     r.leaf(format!("{path}.ocert_sigma"), operational_cert_sigma);
+-    let HeaderVersionInfo {
+-        highest_supported_major_version,
+-        self_reported_software_tag,
+-    } = header_version_info;
+     r.leaf(
+         format!("{path}.version.major"),
+         highest_supported_major_version.to_string(),
+@@ -1738,8 +1704,8 @@
+         self_reported_software_tag.to_string(),
+     );
+     r.leaf(format!("{path}.leios_cert"), block_body_contains_leios_cert);
+-    match Option::<&EbReferencesAnnouncement>::from(eb_references_announcement.as_ref()) {
+-        Some(EbReferencesAnnouncement { eb_hash, eb_size }) => {
++    match Option::<&EbAnnouncement>::from(eb_announcement.as_ref()) {
++        Some(EbAnnouncement { eb_hash, eb_size }) => {
+             r.leaf(format!("{path}.eb.hash"), eb_hash);
+             r.leaf(format!("{path}.eb.size"), eb_size.to_string());
+         }

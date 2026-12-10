@@ -34,6 +34,8 @@ pub struct Counts {
     pub broken: usize,
     pub waiting: usize,
     pub mapped: usize,
+    pub base_decoded: usize,
+    pub base_linked: usize,
 }
 
 impl Chain {
@@ -116,8 +118,16 @@ impl Chain {
             broken: 0,
             waiting: 0,
             mapped: 0,
+            base_decoded: 0,
+            base_linked: 0,
         };
         for j in &self.judgements {
+            if j.base_hash.is_some() {
+                counts.base_decoded += 1;
+            }
+            if j.base_linked() {
+                counts.base_linked += 1;
+            }
             if let Reading::Decoded { mapping, .. } = &j.reading {
                 counts.decoded += 1;
                 if *mapping == Mapping::Mapped {
@@ -181,6 +191,8 @@ mod tests {
             broken,
             waiting,
             mapped,
+            base_decoded: decoded,
+            base_linked: 0,
         }
     }
 
@@ -192,6 +204,17 @@ mod tests {
             chain.forward(block).unwrap();
         }
         assert_eq!(chain.counts(), counts(3, 3, 2, 0, 1, 3));
+    }
+
+    #[test]
+    fn the_base_reads_every_fixture_and_links_none_of_them() {
+        let b = blocks();
+        let mut chain = Chain::default();
+        for block in &b {
+            chain.forward(block).unwrap();
+        }
+        let c = chain.counts();
+        assert_eq!((c.base_decoded, c.base_linked), (3, 0));
     }
 
     #[test]

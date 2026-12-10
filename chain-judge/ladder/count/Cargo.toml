@@ -1,0 +1,17 @@
+[package]
+name = "ladder-count"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pallas-traverse = { path = "../pallas-traverse", features = ["unstable"] }
+pallas-utxorpc = { path = "../pallas-utxorpc", features = ["unstable"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[features]
+header-version = []
+transaction-fields = []
+v1 = ["dep:pallas-utxorpc", "dep:serde_json"]

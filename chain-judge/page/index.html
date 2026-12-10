@@ -43,6 +43,10 @@
   .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
   .pair .cause { font-size: 13px; color: var(--ink); margin-top: 4px; }
   .pair.folded .v { max-height: 8.4em; overflow: hidden; }
+  .step td, .step th { font-size: 14px; padding: 4px 8px; }
+  .step tr.differs td { background: #eef6ee; font-weight: 600; }
+  .step .absent { font-style: italic; color: var(--muted); font-weight: 400; }
+  .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
@@ -76,6 +80,10 @@
   </table>
   <p class="note">Live counts cover every block so far, and recorded counts name their run.</p>
 
+  <h2>What each PR adds</h2>
+  <p class="note">Each box sets a PR's head beside the head below it, in one recorded run.</p>
+  <div id="ladder"></div>
+
   <h2>Live feed</h2>
   <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
   <table class="feed">
@@ -94,10 +102,7 @@
     <h2>What each revision reads</h2>
     <p class="note">Highlighted characters differ between the two readings.</p>
     <div id="detail-fields"></div>
-    <details>
-      <summary>The UTxO RPC v1 message the stack head serves for this block</summary>
-      <pre class="json" id="detail-v1"></pre>
-    </details>
+    <div id="detail-v1"></div>
   </section>
 
   <h2 id="generated">Generated Dijkstra values</h2>
@@ -105,6 +110,11 @@
   <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
   <h2 id="generated-chosen">One value with a Leios certificate</h2>
   <div id="generated-leaves"></div>
+  <h2>Values the base does not read as the ledger does</h2>
+  <table class="base-values">
+    <thead><tr><th>Value</th><th>At the base</th></tr></thead>
+    <tbody id="generated-base"></tbody>
+  </table>
   <details>
     <summary>Every generated value</summary>
     <table>
@@ -196,13 +206,36 @@
 
   const foldAt = 320;
 
+  function prLink(n) {
+    return el("a", { href: "https://github.com/txpipe/pallas/pull/" + n, textContent: "#" + n });
+  }
+
+  function linked(sentence, n) {
+    const [before, after] = sentence.split("#" + n);
+    return after === undefined ? [sentence] : [before, prLink(n), after];
+  }
+
   function causeLine(comparison) {
     if (!comparison || comparison.kind === "same") return [];
     const c = comparison.cause;
     if (c.kind === "unexplained") return [el("div", { className: "cause", textContent: "No measured cause is known for this difference." })];
-    const [before, after] = c.sentence.split("#" + c.pr);
-    const link = el("a", { href: "https://github.com/txpipe/pallas/pull/" + c.pr, textContent: "#" + c.pr });
-    return [el("div", { className: "cause" }, [before, link, after])];
+    return [el("div", { className: "cause" }, linked(c.sentence, c.pr))];
+  }
+
+  function stepCount(c) {
+    if (c.kind === "not_available") return el("td", {}, [el("span", { className: "absent", textContent: c.reason })]);
+    return el("td", { className: "count " + (c.pass === c.of ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() });
+  }
+
+  function step(s) {
+    const rows = s.measures.map((m) => el("tr", { className: m.differs ? "differs" : "" }, [el("td", { textContent: m.name }), stepCount(m.below), stepCount(m.at)]));
+    const head = el("tr", {}, [el("th", {}, []), el("th", { textContent: "Below: " + s.below_revision }), el("th", { textContent: "At: " + s.revision })]);
+    return el("div", { className: "pair step" }, [
+      el("div", { className: "pair-head" }, [el("span", {}, [prLink(s.pr), " at " + s.revision])]),
+      el("div", { className: "cause" }, linked(s.adds, s.pr)),
+      el("table", {}, [el("thead", {}, [head]), el("tbody", {}, rows)]),
+      el("div", { className: "who", textContent: "Recorded over the chain and the generated values on " + s.date + "." }),
+    ]);
   }
 
   function pair(title, titleClass, same, lines, comparison) {
@@ -244,7 +277,11 @@
         line("Base", f.base === null ? "not read" : f.base),
         line("Stack head", f.head === null ? "not read" : f.head),
       ], f.comparison)));
-    document.getElementById("detail-v1").textContent = d.v1.kind === "mapped" ? JSON.stringify(d.v1.message, null, 2) : "does not map: " + d.v1.error;
+    const message = d.v1.kind === "mapped" ? [{ text: JSON.stringify(d.v1.message, null, 2), differs: false }] : "does not map: " + d.v1.error;
+    document.getElementById("detail-v1").replaceChildren(pair("UTxO RPC v1 message", "", d.v1_comparison.kind === "same", [
+      line("Base", "no v1 mapper at this revision"),
+      line("Stack head", message),
+    ], d.v1_comparison));
     if (view) document.getElementById("feed").replaceChildren(...view.feed.map(row));
   }
 
@@ -264,13 +301,23 @@
   async function loadGenerated() {
     const g = await (await fetch("/generated")).json();
     const same = g.values.filter((v) => v.agreement === "same").length;
+    const base = g.values.filter((v) => v.base === null).length;
+    const tally = (n) => el("span", { className: "count " + (n === g.values.length ? "pass" : "fail"), textContent: n + " of " + g.values.length });
     const chosen = [...new Set(g.leaves.map((l) => l.value))].join(", ");
     document.getElementById("generated-summary").replaceChildren(
-      el("span", { className: "count " + (same === g.values.length ? "pass" : "fail"), textContent: same + " of " + g.values.length }),
-      " values read the same in pallas and cardano-ledger ",
+      "At the stack head ",
+      tally(same),
+      " values read as cardano-ledger ",
       el("a", { href: "https://github.com/IntersectMBO/cardano-ledger/commit/" + g.ledger_commit, textContent: g.ledger_commit.slice(0, 9) }),
-      ".",
+      " reads them. At the base ",
+      tally(base),
+      " do.",
     );
+    document.getElementById("generated-base").replaceChildren(...g.values.filter((v) => v.base !== null).map((v) =>
+      el("tr", {}, [
+        el("td", { className: "mono", textContent: v.name }),
+        el("td", {}, [el("div", {}, linked(v.base.sentence, v.base.pr)), el("div", { className: "kind", textContent: v.base.message })]),
+      ])));
     document.getElementById("generated-chosen").textContent = "One value with a Leios certificate: " + chosen;
     document.getElementById("generated-leaves").replaceChildren(...g.leaves.map((l) =>
       pair(l.path, "mono", l.agreement === "same", [
@@ -309,6 +356,7 @@
     link.textContent = v.pallas_revision;
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
       el("tr", {}, [el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]), cell(r.base), cell(r.head), pr(r.pr)])));
+    document.getElementById("ladder").replaceChildren(...v.ladder.map(step));
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

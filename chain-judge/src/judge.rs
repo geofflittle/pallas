@@ -15,6 +15,7 @@ pub struct Judgement {
     pub leios_certificate: Option<bool>,
     pub reading: Reading,
     pub link: Link,
+    pub base_hash: Option<String>,
 }
 
 /// Whether pallas decodes a block, and what it read when it does.
@@ -68,6 +69,9 @@ pub fn judge(block: &[u8], next_previous: Option<&[u8]>) -> Result<Judgement, St
         leios_certificate: carries_leios_certificate(block),
         reading,
         link: Link::Waiting,
+        base_hash: base_pallas_traverse::MultiEraBlock::decode(block)
+            .ok()
+            .map(|b| b.hash().to_string()),
     };
     judgement.link_to(next_previous);
     Ok(judgement)
@@ -85,6 +89,11 @@ impl Judgement {
                 expected: hex::encode(expected),
             },
         };
+    }
+
+    /// Whether the base's hash of the block is the hash the next header names.
+    pub fn base_linked(&self) -> bool {
+        self.base_hash.is_some() && self.base_hash == self.node_hash()
     }
 
     /// The hash the node records for the block, known once its successor's header names it.
@@ -215,6 +224,19 @@ pub(crate) mod tests {
             } => (*height, hash, *transactions, mapping),
             Reading::Undecoded { error } => panic!("the block does not decode: {error}"),
         }
+    }
+
+    #[test]
+    fn the_base_links_a_block_only_where_its_hash_is_the_one_the_next_header_names() {
+        let (block, _, node_hash) = fixtures().remove(1);
+        let mut j = judge(&block, Some(&hex::decode(&node_hash).unwrap())).unwrap();
+        let base_hash = j.base_hash.clone().expect("the base reads the block");
+        assert_ne!(base_hash, node_hash);
+        assert!(!j.base_linked());
+        j.link_to(Some(&hex::decode(&base_hash).unwrap()));
+        assert!(j.base_linked());
+        j.link_to(None);
+        assert!(!j.base_linked());
     }
 
     #[test]

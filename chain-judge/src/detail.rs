@@ -39,8 +39,23 @@ pub enum Cause {
 /// The name the block hash goes by among the causes.
 const BLOCK_HASH: &str = "block hash";
 
+/// The name the UTxO RPC v1 message goes by among the causes.
+const V1: &str = "UTxO RPC v1";
+
+/// The names of the transaction body fields the stack head reads and the base offers no accessor for.
+const TRANSACTION_FIELDS: [&str; 8] = [
+    "auxiliary data hash",
+    "script data hash",
+    "treasury value",
+    "donation",
+    "required top level guards",
+    "direct deposits",
+    "account balance intervals",
+    "starting account balance intervals",
+];
+
 /// The measured cause of each difference between the base and the stack head, by the name of what differs.
-const CAUSES: [(&str, Cause); 2] = [
+const CAUSES: [(&str, Cause); 11] = [
     (
         BLOCK_HASH,
         Cause::Known {
@@ -55,13 +70,47 @@ const CAUSES: [(&str, Cause); 2] = [
             pr: 914,
         },
     ),
+    (
+        V1,
+        Cause::Known {
+            sentence: "The base has no UTxO RPC v1 mapper, which #835 adds.",
+            pr: 835,
+        },
+    ),
+    transaction_field(TRANSACTION_FIELDS[0]),
+    transaction_field(TRANSACTION_FIELDS[1]),
+    transaction_field(TRANSACTION_FIELDS[2]),
+    transaction_field(TRANSACTION_FIELDS[3]),
+    transaction_field(TRANSACTION_FIELDS[4]),
+    transaction_field(TRANSACTION_FIELDS[5]),
+    transaction_field(TRANSACTION_FIELDS[6]),
+    transaction_field(TRANSACTION_FIELDS[7]),
 ];
 
-/// The cause of a difference in what `name` names, or unexplained when no measured cause is known.
+/// The cause of a transaction body field the base offers no accessor for.
+const fn transaction_field(name: &'static str) -> (&'static str, Cause) {
+    (
+        name,
+        Cause::Known {
+            sentence: "The base has no accessor for this body key, which #915 adds.",
+            pr: 915,
+        },
+    )
+}
+
+/// The cause of a difference in what `name` names, a transaction's field by the field's own name, or unexplained when no measured cause is known.
 fn cause_of(name: &str) -> Cause {
+    let field = name
+        .strip_prefix("transaction ")
+        .and_then(|rest| {
+            TRANSACTION_FIELDS
+                .iter()
+                .find(|f| rest.ends_with(&format!(" {f}")))
+        })
+        .copied();
     CAUSES
         .iter()
-        .find(|(n, _)| *n == name)
+        .find(|(n, _)| *n == name || Some(*n) == field)
         .map_or(Cause::Unexplained, |(_, cause)| *cause)
 }
 
@@ -76,6 +125,7 @@ pub struct Detail {
     pub hash_comparison: Comparison,
     pub fields: Vec<Compared>,
     pub v1: Message,
+    pub v1_comparison: Comparison,
 }
 
 /// What one revision of pallas made of the block, its hash marked against the hash the next block names or, until then, the other revision's hash.
@@ -169,6 +219,12 @@ pub fn detail(index: usize, judgement: &Judgement, block: &[u8]) -> Detail {
         head,
         hash_comparison,
         fields: compare(&base_fields, &head_fields),
+        v1_comparison: match v1 {
+            Message::Mapped { .. } => Comparison::Differs {
+                cause: cause_of(V1),
+            },
+            Message::Failed { .. } => Comparison::Same,
+        },
         v1,
     }
 }
@@ -217,9 +273,9 @@ fn flag_in_words(flag: Option<bool>) -> &'static str {
     }
 }
 
-/// Defines `read`, the block hash and named fields one revision of pallas traverse reads, given that revision's crate, the name of its endorser block announcement accessor and its header fields beyond the base's.
+/// Defines `read`, the block hash and named fields one revision of pallas traverse reads, given its crate, its endorser block announcement accessor and its fields beyond the base's.
 macro_rules! read_with {
-    ($traverse:ident, $announcement:ident, $extra:expr) => {
+    ($traverse:ident, $announcement:ident, $extra:expr, $transaction_extra:expr) => {
         use super::Field;
         use $traverse::{MultiEraBlock, MultiEraHeader, MultiEraTx};
 
@@ -262,13 +318,21 @@ macro_rules! read_with {
             }
             let txs = block.txs();
             put("transactions".into(), txs.len().to_string());
+            let transaction_extra: fn(&MultiEraTx) -> Vec<(&'static str, String)> =
+                $transaction_extra;
             for (i, tx) in txs.iter().enumerate() {
                 put(format!("transaction {i}"), describe(tx));
+                for (name, value) in transaction_extra(tx) {
+                    put(format!("transaction {i} {name}"), value);
+                }
                 for (j, sub) in tx.sub_transactions().iter().enumerate() {
                     put(
                         format!("transaction {i} sub transaction {j}"),
                         describe(sub),
                     );
+                    for (name, value) in transaction_extra(sub) {
+                        put(format!("transaction {i} sub transaction {j} {name}"), value);
+                    }
                 }
             }
             put(
@@ -318,25 +382,74 @@ macro_rules! read_with {
 
 /// The reading of pallas `dijkstra` at the base revision.
 mod base {
-    read_with!(base_pallas_traverse, eb_announcement, |_| Vec::new());
+    read_with!(
+        base_pallas_traverse,
+        eb_announcement,
+        |_| Vec::new(),
+        |_| Vec::new()
+    );
 }
 
 /// The reading of pallas at the stack head.
 mod head {
-    read_with!(pallas_traverse, eb_references_announcement, |header| {
-        header
-            .header_version_info()
-            .map(|v| {
-                vec![(
-                    "header version".to_string(),
-                    format!(
-                        "major {} software tag {}",
-                        v.highest_supported_major_version, v.self_reported_software_tag
-                    ),
-                )]
-            })
-            .unwrap_or_default()
-    });
+    read_with!(
+        pallas_traverse,
+        eb_references_announcement,
+        |header| {
+            header
+                .header_version_info()
+                .map(|v| {
+                    vec![(
+                        "header version".to_string(),
+                        format!(
+                            "major {} software tag {}",
+                            v.highest_supported_major_version, v.self_reported_software_tag
+                        ),
+                    )]
+                })
+                .unwrap_or_default()
+        },
+        |tx| {
+            let [
+                aux,
+                script,
+                treasury,
+                donation,
+                guards,
+                deposits,
+                intervals,
+                starting,
+            ] = super::TRANSACTION_FIELDS;
+            let accounts = |n: usize| format!("{n} accounts");
+            [
+                (aux, tx.auxiliary_data_hash().map(hex::encode)),
+                (script, tx.script_data_hash().map(|h| h.to_string())),
+                (
+                    treasury,
+                    tx.treasury_value().map(|v| format!("{v} lovelace")),
+                ),
+                (donation, tx.donation().map(|v| format!("{v} lovelace"))),
+                (
+                    guards,
+                    tx.required_top_level_guards()
+                        .map(|g| format!("{} credentials", g.len())),
+                ),
+                (deposits, tx.direct_deposits().map(|d| accounts(d.len()))),
+                (
+                    intervals,
+                    tx.account_balance_intervals().map(|i| accounts(i.len())),
+                ),
+                (
+                    starting,
+                    tx.starting_account_balance_intervals()
+                        .map(|i| accounts(i.len())),
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|v| (name, v)))
+            .collect()
+        }
+    );
 }
 
 #[cfg(test)]
@@ -510,6 +623,47 @@ mod tests {
     }
 
     #[test]
+    fn a_transaction_field_only_the_stack_head_reads_names_915() {
+        let compared = compare(
+            &[field("transaction 0", "t")],
+            &[
+                field("transaction 0", "t"),
+                field("transaction 0 script data hash", "ab"),
+                field("transaction 0 sub transaction 1 donation", "5"),
+            ],
+        );
+        assert_eq!(compared[0].comparison, Comparison::Same);
+        for c in &compared[1..] {
+            assert!(
+                matches!(
+                    c.comparison,
+                    Comparison::Differs {
+                        cause: Cause::Known { pr: 915, .. }
+                    }
+                ),
+                "{}",
+                c.name
+            );
+            assert_eq!(c.base, None);
+        }
+    }
+
+    #[test]
+    fn a_block_the_stack_head_maps_differs_from_the_base_by_835() {
+        let (block, _, _) = fixtures().remove(1);
+        let d = detail(1, &judge(&block, None).unwrap(), &block);
+        assert!(matches!(
+            d.v1_comparison,
+            Comparison::Differs {
+                cause: Cause::Known { pr: 835, .. }
+            }
+        ));
+        let cut = &block[..block.len() - 1];
+        let d = detail(1, &judge(cut, None).unwrap(), cut);
+        assert_eq!(d.v1_comparison, Comparison::Same);
+    }
+
+    #[test]
     fn a_hash_the_stack_head_also_gets_wrong_is_unexplained() {
         let (block, _, _) = fixtures().remove(1);
         let d = detail(1, &judge(&block, Some(&[0u8; 32])).unwrap(), &block);
@@ -524,15 +678,20 @@ mod tests {
     #[test]
     fn every_difference_on_the_fixtures_names_the_pr_that_changes_it() {
         for d in linked_details() {
+            let found = differing(&d);
             assert_eq!(
-                differing(&d),
-                vec![
+                found[..2],
+                [
                     (BLOCK_HASH.to_string(), Some(911)),
                     ("header version".to_string(), Some(914))
                 ],
                 "block {}",
                 d.index
             );
+            for (name, pr) in &found[2..] {
+                assert!(name.starts_with("transaction "), "{name}");
+                assert_eq!(*pr, Some(915), "{name}");
+            }
         }
     }
 
@@ -554,7 +713,10 @@ mod tests {
         let d = detail(1, &judge(&block, None).unwrap(), &block);
         for (name, _) in CAUSES {
             assert!(
-                name == BLOCK_HASH || d.fields.iter().any(|c| c.name == name),
+                name == BLOCK_HASH
+                    || name == V1
+                    || TRANSACTION_FIELDS.contains(&name)
+                    || d.fields.iter().any(|c| c.name == name),
                 "{name}"
             );
         }

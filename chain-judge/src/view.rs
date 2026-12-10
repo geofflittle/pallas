@@ -6,6 +6,7 @@ use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
 use crate::generated::GENERATED;
 use crate::judge::Judgement;
+use crate::ladder::{LADDER, Step};
 
 /// The pallas revision every judgement on the page comes from, the rev the manifest pins.
 pub const PALLAS_REVISION: &str = "bc0b2ed8b";
@@ -24,6 +25,7 @@ pub struct View {
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
+    pub ladder: &'static [Step],
     pub feed: Vec<FeedRow>,
 }
 
@@ -77,22 +79,14 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             title: "Decode",
             explanation: "pallas decodes each block the relay sends.",
             pr: None,
-            base: Cell::Recorded {
-                pass: 27284,
-                of: 27284,
-                run: BASE_RUN.to_string(),
-            },
+            base: live(c.base_decoded, 0),
             head: live(c.decoded, 0),
         },
         Row {
             title: "Block hash",
             explanation: "pallas computes each block's hash as the next block names it.",
             pr: Some(911),
-            base: Cell::Recorded {
-                pass: 9727,
-                of: 27284,
-                run: BASE_RUN.to_string(),
-            },
+            base: live(c.base_linked, c.waiting),
             head: live(c.linked, c.waiting),
         },
         Row {
@@ -108,16 +102,15 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             title: "Generated values",
             explanation: "pallas reads each Dijkstra value the ledger generates as the ledger does.",
             pr: None,
-            base: Cell::NotAvailable {
-                reason: "not run at this revision",
+            base: Cell::Recorded {
+                pass: GENERATED.base_agreeing(),
+                of: GENERATED.values.len(),
+                run: generated_run(BASE_REVISION),
             },
             head: Cell::Recorded {
                 pass: GENERATED.agreeing(),
                 of: GENERATED.values.len(),
-                run: format!(
-                    "pallas {PALLAS_REVISION} with the generated values test added, against cardano-ledger {}",
-                    &GENERATED.ledger_commit[..9]
-                ),
+                run: generated_run(PALLAS_REVISION),
             },
         },
     ];
@@ -141,12 +134,18 @@ pub fn view(followed: &Followed, relay: &str) -> View {
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
         scoreboard,
+        ladder: &LADDER,
         feed,
     }
 }
 
-/// The run the base column's counts come from.
-const BASE_RUN: &str = "pallas 1cc2fe8ba over the 27284 blocks of the chain on 2026-12-09";
+/// The run the generated values counts come from at a revision.
+fn generated_run(revision: &str) -> String {
+    format!(
+        "pallas {revision} with the generated values test added, against cardano-ledger {}",
+        &GENERATED.ledger_commit[..9]
+    )
+}
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -176,12 +175,21 @@ pub(crate) mod tests {
         assert_eq!(v["at_tip"], json!(true));
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
+        let prs = v["ladder"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["pr"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            prs,
+            json!([914, 911, 875, 915, 835]).as_array().unwrap()[..]
+        );
     }
 
     #[test]
     fn the_snapshot_holds_live_recorded_and_unavailable_cells() {
         let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
-        let run = "pallas 1cc2fe8ba over the 27284 blocks of the chain on 2026-12-09";
         let cells = v["scoreboard"]
             .as_array()
             .unwrap()
@@ -193,12 +201,12 @@ pub(crate) mod tests {
             vec![
                 json!([
                     null,
-                    { "kind": "recorded", "pass": 27284, "of": 27284, "run": run },
+                    { "kind": "live", "pass": 3, "of": 3, "waiting": 0 },
                     { "kind": "live", "pass": 3, "of": 3, "waiting": 0 }
                 ]),
                 json!([
                     911,
-                    { "kind": "recorded", "pass": 9727, "of": 27284, "run": run },
+                    { "kind": "live", "pass": 0, "of": 3, "waiting": 1 },
                     { "kind": "live", "pass": 2, "of": 3, "waiting": 1 }
                 ]),
                 json!([
@@ -208,7 +216,12 @@ pub(crate) mod tests {
                 ]),
                 json!([
                     null,
-                    { "kind": "not_available", "reason": "not run at this revision" },
+                    {
+                        "kind": "recorded",
+                        "pass": 324,
+                        "of": 360,
+                        "run": "pallas 1cc2fe8ba with the generated values test added, against cardano-ledger 7e72138b4"
+                    },
                     {
                         "kind": "recorded",
                         "pass": 360,
