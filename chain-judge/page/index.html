@@ -41,8 +41,19 @@
   .pair .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.4; white-space: break-spaces; word-break: break-all; }
   .pair .v mark { background: #f4c2bd; color: inherit; }
   .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
+  .pair .cause { font-size: 13px; color: var(--ink); margin-top: 4px; }
+  .pair.folded .v { max-height: 8.4em; overflow: hidden; }
+  .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
+  @media (max-width: 640px) {
+    main { padding: 20px 14px 40px; }
+    th, td { padding: 6px 6px; }
+    .feed thead { display: none; }
+    .feed tbody tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); padding: 6px 0; }
+    .feed td { border: 0; padding: 2px 6px; }
+    .feed td::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
+  }
 </style>
 </head>
 <body>
@@ -151,7 +162,7 @@
     const mapping = !decoded ? verdict("not decoded", "fail")
       : d.mapping.kind === "mapped" ? verdict("mapped", "pass") : verdict("fails", "fail", d.mapping.error);
     const cert = r.leios_certificate === null ? "unreadable" : r.leios_certificate ? "yes" : "no";
-    const tr = el("tr", { className: r.index === openIndex ? "open" : "", title: "Open this block's detail" }, [
+    const cells = [
       el("td", { textContent: decoded ? d.height.toLocaleString() : "" }),
       el("td", { textContent: r.slot.toLocaleString() }),
       el("td", { className: "mono", textContent: decoded ? d.hash.slice(0, 16) : "" }),
@@ -160,10 +171,14 @@
       decoded ? verdict("decoded", "pass") : verdict("fails", "fail", d.error),
       link,
       mapping,
-    ]);
+    ];
+    cells.forEach((td, i) => { td.dataset.label = feedLabels[i]; });
+    const tr = el("tr", { className: r.index === openIndex ? "open" : "", title: "Open this block's detail" }, cells);
     tr.onclick = () => { location.hash = "block/" + r.index; };
     return tr;
   }
+
+  const feedLabels = [...document.querySelectorAll(".feed thead th")].map((th) => th.textContent);
 
   let openIndex = null;
   let openWaits = false;
@@ -179,10 +194,28 @@
     return [el("div", { className: "who" }, mark ? [who + " ", mark] : [who]), el("div", { className: "v" }, content)];
   }
 
-  function pair(title, titleClass, same, lines) {
+  const foldAt = 320;
+
+  function causeLine(comparison) {
+    if (!comparison || comparison.kind === "same") return [];
+    const c = comparison.cause;
+    if (c.kind === "unexplained") return [el("div", { className: "cause", textContent: "No measured cause is known for this difference." })];
+    const [before, after] = c.sentence.split("#" + c.pr);
+    const link = el("a", { href: "https://github.com/txpipe/pallas/pull/" + c.pr, textContent: "#" + c.pr });
+    return [el("div", { className: "cause" }, [before, link, after])];
+  }
+
+  function pair(title, titleClass, same, lines, comparison) {
     const head = [el("span", { className: titleClass, textContent: title })];
     if (same !== null) head.push(marker(same));
-    return el("div", { className: "pair" + (same === false ? " differs" : "") }, [el("div", { className: "pair-head" }, head), ...lines.flat()]);
+    const box = el("div", { className: "pair" + (same === false ? " differs" : "") }, [el("div", { className: "pair-head" }, head), ...causeLine(comparison), ...lines.flat()]);
+    if ([...box.querySelectorAll(".v")].some((v) => v.textContent.length > foldAt)) {
+      box.classList.add("folded");
+      const fold = el("button", { className: "fold", type: "button", textContent: "show all" });
+      fold.onclick = () => { fold.textContent = box.classList.toggle("folded") ? "show all" : "show less"; };
+      box.append(fold);
+    }
+    return box;
   }
 
   const hashWords = { matches: ["same", "pass"], differs: ["differs", "fail"], waiting: ["waiting for the next block", "wait"] };
@@ -205,12 +238,12 @@
       line("Named by the next block", named),
       hashLine("Base", d.base),
       hashLine("Stack head", d.head),
-    ]));
+    ], d.hash_comparison));
     document.getElementById("detail-fields").replaceChildren(...d.fields.map((f) =>
-      pair(f.name, "", f.agreement === "same", [
+      pair(f.name, "", f.comparison.kind === "same", [
         line("Base", f.base === null ? "not read" : f.base),
         line("Stack head", f.head === null ? "not read" : f.head),
-      ])));
+      ], f.comparison)));
     document.getElementById("detail-v1").textContent = d.v1.kind === "mapped" ? JSON.stringify(d.v1.message, null, 2) : "does not map: " + d.v1.error;
     if (view) document.getElementById("feed").replaceChildren(...view.feed.map(row));
   }

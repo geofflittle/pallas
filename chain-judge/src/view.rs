@@ -149,7 +149,7 @@ pub fn view(followed: &Followed, relay: &str) -> View {
 const BASE_RUN: &str = "pallas 1cc2fe8ba over the 27284 blocks of the chain on 2026-12-09";
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::chain::Chain;
     use crate::judge::tests::fixtures;
@@ -270,6 +270,35 @@ mod tests {
         }
     }
 
+    fn rule<'a>(page: &'a str, selector: &str) -> &'a str {
+        page.split(&format!("{selector} {{"))
+            .nth(1)
+            .and_then(|r| r.split('}').next())
+            .unwrap_or("")
+    }
+
+    #[test]
+    fn on_a_narrow_screen_each_feed_row_stacks_its_cells_under_their_labels() {
+        let page = include_str!("../page/index.html");
+        let narrow = page
+            .split("@media (max-width: 640px) {")
+            .nth(1)
+            .unwrap_or("");
+        assert!(rule(narrow, ".feed thead").contains("display: none"));
+        assert!(rule(narrow, ".feed tbody tr").contains("display: grid"));
+        assert!(rule(narrow, ".feed td::before").contains("content: attr(data-label)"));
+        assert!(page.contains("dataset.label"));
+    }
+
+    #[test]
+    fn a_long_value_folds_behind_a_show_all_control() {
+        let page = include_str!("../page/index.html");
+        let folded = rule(page, ".pair.folded .v");
+        assert!(folded.contains("max-height"), "{folded}");
+        assert!(folded.contains("overflow: hidden"), "{folded}");
+        assert!(page.contains("\"show all\""));
+    }
+
     #[test]
     fn a_long_or_two_sentence_text_is_told_apart() {
         assert!(short_sentence("pallas decodes each block the relay sends."));
@@ -285,7 +314,7 @@ mod tests {
         text.split_whitespace().count()
     }
 
-    fn short_sentence(text: &str) -> bool {
+    pub(crate) fn short_sentence(text: &str) -> bool {
         let text = text.trim();
         let inner = text.strip_suffix('.').unwrap_or(text);
         !text.is_empty() && words(text) <= 15 && !inner.contains(". ")

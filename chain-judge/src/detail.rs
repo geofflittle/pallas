@@ -20,6 +20,51 @@ pub enum Agreement {
     Differs,
 }
 
+/// Whether the base and the stack head read something alike, and why they differ when they do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Comparison {
+    Same,
+    Differs { cause: Cause },
+}
+
+/// Why the base and the stack head read something differently: a measured cause with the stack PR that changes the reading, or none known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Cause {
+    Known { sentence: &'static str, pr: u32 },
+    Unexplained,
+}
+
+/// The name the block hash goes by among the causes.
+const BLOCK_HASH: &str = "block hash";
+
+/// The measured cause of each difference between the base and the stack head, by the name of what differs.
+const CAUSES: [(&str, Cause); 2] = [
+    (
+        BLOCK_HASH,
+        Cause::Known {
+            sentence: "The base hashes the whole header and #911, like the node, hashes body and signature.",
+            pr: 911,
+        },
+    ),
+    (
+        "header version",
+        Cause::Known {
+            sentence: "The base decodes field 9 as protocol version but offers no accessor, which #914 adds.",
+            pr: 914,
+        },
+    ),
+];
+
+/// The cause of a difference in what `name` names, or unexplained when no measured cause is known.
+fn cause_of(name: &str) -> Cause {
+    CAUSES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or(Cause::Unexplained, |(_, cause)| *cause)
+}
+
 /// One block as the base and the stack head read it.
 #[derive(Debug, Serialize)]
 pub struct Detail {
@@ -28,6 +73,7 @@ pub struct Detail {
     pub next_names: Option<String>,
     pub base: Side,
     pub head: Side,
+    pub hash_comparison: Comparison,
     pub fields: Vec<Compared>,
     pub v1: Message,
 }
@@ -60,7 +106,7 @@ pub struct Compared {
     pub name: String,
     pub base: Option<Vec<Run>>,
     pub head: Option<Vec<Run>>,
-    pub agreement: Agreement,
+    pub comparison: Comparison,
 }
 
 /// The UTxO RPC v1 message of the block, or why the stack head could not map it.
@@ -93,8 +139,19 @@ pub fn detail(index: usize, judgement: &Judgement, block: &[u8]) -> Detail {
         }
         Err(error) => (Side::Refused { error }, Vec::new()),
     };
-    let (base, base_fields) = side(base_read, head_hash);
-    let (head, head_fields) = side(head_read, base_hash);
+    let (base, base_fields) = side(base_read, head_hash.clone());
+    let (head, head_fields) = side(head_read, base_hash.clone());
+    let hash_comparison = match (&base_hash, &head_hash, &head) {
+        (Some(b), Some(h), _) if b == h => Comparison::Same,
+        (Some(_), Some(_), Side::Read { hash_check, .. }) if *hash_check != HashCheck::Differs => {
+            Comparison::Differs {
+                cause: cause_of(BLOCK_HASH),
+            }
+        }
+        _ => Comparison::Differs {
+            cause: Cause::Unexplained,
+        },
+    };
     let v1 = match pallas_traverse::MultiEraBlock::decode(block) {
         Ok(decoded) => match mapped_v1(&decoded) {
             Ok(message) => Message::Mapped { message },
@@ -110,6 +167,7 @@ pub fn detail(index: usize, judgement: &Judgement, block: &[u8]) -> Detail {
         next_names,
         base,
         head,
+        hash_comparison,
         fields: compare(&base_fields, &head_fields),
         v1,
     }
@@ -129,10 +187,12 @@ pub fn compare(base: &[Field], head: &[Field]) -> Vec<Compared> {
         .map(|f| {
             let base = value(base, &f.name);
             let head = value(head, &f.name);
-            let agreement = if base.is_some() && base == head {
-                Agreement::Same
+            let comparison = if base.is_some() && base == head {
+                Comparison::Same
             } else {
-                Agreement::Differs
+                Comparison::Differs {
+                    cause: cause_of(&f.name),
+                }
             };
             let mark = |this: &Option<String>, other: &Option<String>| {
                 this.as_deref()
@@ -142,10 +202,19 @@ pub fn compare(base: &[Field], head: &[Field]) -> Vec<Compared> {
                 name: f.name.clone(),
                 base: mark(&base, &head),
                 head: mark(&head, &base),
-                agreement,
+                comparison,
             }
         })
         .collect()
+}
+
+/// Spells an optional flag as yes, no or none.
+fn flag_in_words(flag: Option<bool>) -> &'static str {
+    match flag {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "none",
+    }
 }
 
 /// Defines `read`, the block hash and named fields one revision of pallas traverse reads, given that revision's crate, the name of its endorser block announcement accessor and its header fields beyond the base's.
@@ -179,7 +248,7 @@ macro_rules! read_with {
             );
             put(
                 "body has a Leios certificate".into(),
-                format!("{:?}", header.block_body_contains_leios_cert()),
+                super::flag_in_words(header.block_body_contains_leios_cert()).into(),
             );
             put(
                 "endorser block announced".into(),
@@ -275,6 +344,7 @@ mod tests {
     use super::*;
     use crate::judge::{judge, tests::fixtures};
     use crate::marks::plain;
+    use crate::view::tests::short_sentence;
 
     fn field(name: &str, value: &str) -> Field {
         Field {
@@ -294,7 +364,7 @@ mod tests {
     #[test]
     fn fields_both_sides_read_alike_agree() {
         let compared = compare(&[field("slot", "7")], &[field("slot", "7")]);
-        assert_eq!(compared[0].agreement, Agreement::Same);
+        assert_eq!(compared[0].comparison, Comparison::Same);
         assert!(!any_marked(compared[0].base.as_ref().unwrap()));
         assert!(!any_marked(compared[0].head.as_ref().unwrap()));
     }
@@ -322,7 +392,11 @@ mod tests {
         );
         let names = compared.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
         assert_eq!(names, vec!["slot", "version", "announcement"]);
-        assert!(compared.iter().all(|c| c.agreement == Agreement::Differs));
+        assert!(
+            compared
+                .iter()
+                .all(|c| matches!(c.comparison, Comparison::Differs { .. }))
+        );
         assert_eq!(compared[1].base, None);
         assert_eq!(compared[2].head, None);
         assert_eq!(spelled(&compared[1].head).as_deref(), Some("v"));
@@ -393,6 +467,128 @@ mod tests {
             .unwrap();
         assert_ne!(spelled(&certificate.head).as_deref(), Some("none"));
         assert!(certificate.base.is_some());
+    }
+
+    fn linked_details() -> Vec<Detail> {
+        fixtures()
+            .into_iter()
+            .enumerate()
+            .map(|(k, (block, _, node_hash))| {
+                let judgement = judge(&block, Some(&hex::decode(&node_hash).unwrap())).unwrap();
+                detail(k, &judgement, &block)
+            })
+            .collect()
+    }
+
+    fn differing(d: &Detail) -> Vec<(String, Option<u32>)> {
+        let pr = |comparison: Comparison| match comparison {
+            Comparison::Same => None,
+            Comparison::Differs {
+                cause: Cause::Known { pr, .. },
+            } => Some(Some(pr)),
+            Comparison::Differs {
+                cause: Cause::Unexplained,
+            } => Some(None),
+        };
+        let hash = pr(d.hash_comparison).map(|pr| (BLOCK_HASH.to_string(), pr));
+        let fields = d
+            .fields
+            .iter()
+            .filter_map(|c| pr(c.comparison).map(|pr| (c.name.clone(), pr)));
+        hash.into_iter().chain(fields).collect()
+    }
+
+    #[test]
+    fn a_difference_no_measured_cause_explains_is_unexplained() {
+        let compared = compare(&[field("slot", "7")], &[field("slot", "8")]);
+        assert_eq!(
+            compared[0].comparison,
+            Comparison::Differs {
+                cause: Cause::Unexplained
+            }
+        );
+    }
+
+    #[test]
+    fn a_hash_the_stack_head_also_gets_wrong_is_unexplained() {
+        let (block, _, _) = fixtures().remove(1);
+        let d = detail(1, &judge(&block, Some(&[0u8; 32])).unwrap(), &block);
+        assert_eq!(
+            d.hash_comparison,
+            Comparison::Differs {
+                cause: Cause::Unexplained
+            }
+        );
+    }
+
+    #[test]
+    fn every_difference_on_the_fixtures_names_the_pr_that_changes_it() {
+        for d in linked_details() {
+            assert_eq!(
+                differing(&d),
+                vec![
+                    (BLOCK_HASH.to_string(), Some(911)),
+                    ("header version".to_string(), Some(914))
+                ],
+                "block {}",
+                d.index
+            );
+        }
+    }
+
+    #[test]
+    fn every_cause_is_one_short_sentence_naming_its_pr() {
+        assert!(!CAUSES.is_empty());
+        for (name, cause) in CAUSES {
+            let Cause::Known { sentence, pr } = cause else {
+                panic!("{name} has no sentence");
+            };
+            assert!(short_sentence(sentence), "{sentence}");
+            assert_eq!(sentence.matches(&format!("#{pr}")).count(), 1, "{sentence}");
+        }
+    }
+
+    #[test]
+    fn every_cause_names_the_hash_or_a_field_the_stack_head_reads() {
+        let (block, _, _) = fixtures().remove(1);
+        let d = detail(1, &judge(&block, None).unwrap(), &block);
+        for (name, _) in CAUSES {
+            assert!(
+                name == BLOCK_HASH || d.fields.iter().any(|c| c.name == name),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_value_either_revision_reads_prints_rust_debug_syntax() {
+        for d in linked_details() {
+            for c in &d.fields {
+                for value in [&c.base, &c.head].into_iter().filter_map(spelled) {
+                    for debug in ["Some(", "None", "Ok(", "Err("] {
+                        assert!(!value.contains(debug), "{}: {value}", c.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_certificate_flag_reads_yes_on_the_certifying_block_and_no_on_the_others() {
+        let flags = linked_details()
+            .iter()
+            .map(|d| {
+                let c = d
+                    .fields
+                    .iter()
+                    .find(|c| c.name == "body has a Leios certificate")
+                    .unwrap();
+                (spelled(&c.base).unwrap(), spelled(&c.head).unwrap())
+            })
+            .collect::<Vec<_>>();
+        let pair = |w: &str| (w.to_string(), w.to_string());
+        assert_eq!(flags, vec![pair("no"), pair("yes"), pair("no")]);
+        assert_eq!(flag_in_words(None), "none");
     }
 
     #[test]
