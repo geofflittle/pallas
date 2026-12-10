@@ -3,4 +3,4 @@
 ed55eade6	911	2026-12-10	blocks=30124 decoded=30124 linked=30124 dijkstra=20397 header_version=20397 transactions=376616 transaction_fields=none mapped_v1=none generated_equal=353 generated_differs=0 generated_refused=7
 a843c0a9c	875	2026-12-10	blocks=30124 decoded=30124 linked=30124 dijkstra=20397 header_version=20397 transactions=376616 transaction_fields=none mapped_v1=none generated_equal=360 generated_differs=0 generated_refused=0
 0df2d10f7	915	2026-12-10	blocks=30124 decoded=30124 linked=30124 dijkstra=20397 header_version=20397 transactions=376616 transaction_fields=371668 mapped_v1=none generated_equal=360 generated_differs=0 generated_refused=0
-bc0b2ed8b	835	2026-12-10	blocks=30124 decoded=30124 linked=30124 dijkstra=20397 header_version=20397 transactions=376616 transaction_fields=371668 mapped_v1=30124 generated_equal=360 generated_differs=0 generated_refused=0
+bc0b2ed8b	835	2026-12-10	blocks=30124 decoded=30124 linked=30124 dijkstra=20397 header_version=20397 transactions=376616 transaction_fields=371668 transactions_holding_fields=371668 mapped_v1=30124 generated_equal=360 generated_differs=0 generated_refused=0

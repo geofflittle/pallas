@@ -19,6 +19,7 @@ pub struct Recorded {
     pub header_version: Option<usize>,
     pub transactions: usize,
     pub transaction_fields: Option<usize>,
+    pub transactions_holding_fields: Option<usize>,
     pub mapped_v1: Option<usize>,
     pub generated_equal: usize,
     pub generated: usize,
@@ -109,6 +110,11 @@ pub fn parse(text: &str) -> Result<Vec<Recorded>, String> {
                 header_version: read("header_version")?,
                 transactions: count("transactions")?,
                 transaction_fields: read("transaction_fields")?,
+                transactions_holding_fields: pairs
+                    .iter()
+                    .any(|(k, _)| *k == "transactions_holding_fields")
+                    .then(|| count("transactions_holding_fields"))
+                    .transpose()?,
                 mapped_v1: read("mapped_v1")?,
                 generated_equal,
                 generated: generated_equal
@@ -119,8 +125,8 @@ pub fn parse(text: &str) -> Result<Vec<Recorded>, String> {
         .collect()
 }
 
-/// The counts of one revision in the order the ladder shows them.
-fn cells(r: &Recorded) -> Vec<(&'static str, Cell)> {
+/// The counts of one revision in the order the ladder shows them, its transaction fields over the transactions holding one.
+fn cells(r: &Recorded, holding_fields: usize) -> Vec<(&'static str, Cell)> {
     let recorded = |pass: usize, of: usize| Cell::Recorded {
         pass,
         of,
@@ -140,7 +146,7 @@ fn cells(r: &Recorded) -> Vec<(&'static str, Cell)> {
             "Transaction fields",
             read(
                 r.transaction_fields,
-                r.transactions,
+                holding_fields,
                 "no accessors at this revision",
             ),
         ),
@@ -163,6 +169,11 @@ fn same_count(a: &Cell, b: &Cell) -> bool {
 
 /// Each PR of the recorded run, bottom of the stack first, beside the revision below it.
 pub fn steps(recorded: &[Recorded]) -> Result<Vec<Step>, String> {
+    let holding_fields = recorded.iter().find_map(|r| r.transactions_holding_fields);
+    if holding_fields.is_none() && recorded.iter().any(|r| r.transaction_fields.is_some()) {
+        return Err("no count of the transactions holding a body field".to_string());
+    }
+    let holding_fields = holding_fields.unwrap_or_default();
     recorded
         .windows(2)
         .map(|pair| {
@@ -174,9 +185,9 @@ pub fn steps(recorded: &[Recorded]) -> Result<Vec<Step>, String> {
                 .find(|(pr, _)| *pr == at.pr)
                 .map(|(_, adds)| *adds)
                 .ok_or_else(|| format!("no sentence for #{}", at.pr))?;
-            let measures = cells(below)
+            let measures = cells(below, holding_fields)
                 .into_iter()
-                .zip(cells(at))
+                .zip(cells(at, holding_fields))
                 .map(|((name, below), (_, at))| Measure {
                     name,
                     differs: !same_count(&below, &at),
@@ -272,6 +283,53 @@ mod tests {
     fn each_pr_says_what_it_adds_in_one_short_sentence() {
         for step in LADDER.iter() {
             assert!(short_sentence(step.adds), "#{}: {}", step.pr, step.adds);
+        }
+    }
+
+    const FIELDS_SAMPLE: &str = "1cc2fe8ba\t0\t2026-12-10\tblocks=10 decoded=10 linked=4 dijkstra=6 header_version=none transactions=5 transaction_fields=none mapped_v1=none generated_equal=324 generated_differs=19 generated_refused=17\n\
+        0df2d10f7\t915\t2026-12-10\tblocks=10 decoded=10 linked=10 dijkstra=6 header_version=6 transactions=5 transaction_fields=3 mapped_v1=none generated_equal=360 generated_differs=0 generated_refused=0\n\
+        bc0b2ed8b\t835\t2026-12-10\tblocks=10 decoded=10 linked=10 dijkstra=6 header_version=6 transactions=5 transaction_fields=3 transactions_holding_fields=3 mapped_v1=10 generated_equal=360 generated_differs=0 generated_refused=0\n";
+
+    fn transaction_fields_at(step: &Step) -> &Cell {
+        &step
+            .measures
+            .iter()
+            .find(|m| m.name == "Transaction fields")
+            .expect("a transaction fields count")
+            .at
+    }
+
+    #[test]
+    fn a_line_may_record_the_transactions_holding_a_body_field() {
+        let r = parse(FIELDS_SAMPLE).unwrap();
+        assert_eq!(r[1].transactions_holding_fields, None);
+        assert_eq!(r[2].transactions_holding_fields, Some(3));
+    }
+
+    #[test]
+    fn a_read_count_is_shown_over_the_transactions_holding_a_body_field() {
+        let s = steps(&parse(FIELDS_SAMPLE).unwrap()).unwrap();
+        for step in &s {
+            let Cell::Recorded { pass, of, .. } = transaction_fields_at(step) else {
+                panic!("#{} reads transaction fields", step.pr)
+            };
+            assert_eq!((*pass, *of), (3, 3), "#{}", step.pr);
+        }
+    }
+
+    #[test]
+    fn a_read_count_with_no_holding_count_is_refused() {
+        let text = FIELDS_SAMPLE.replace(" transactions_holding_fields=3", "");
+        assert!(steps(&parse(&text).unwrap()).is_err());
+    }
+
+    #[test]
+    fn the_committed_ladder_reads_every_transaction_holding_a_body_field() {
+        for step in LADDER.iter().filter(|s| [915, 835].contains(&s.pr)) {
+            let Cell::Recorded { pass, of, .. } = transaction_fields_at(step) else {
+                panic!("#{} reads transaction fields", step.pr)
+            };
+            assert_eq!((*pass, *of), (371668, 371668), "#{}", step.pr);
         }
     }
 

@@ -10,8 +10,10 @@ publish = false
 pallas-traverse = { path = "../pallas-traverse", features = ["unstable"] }
 pallas-utxorpc = { path = "../pallas-utxorpc", features = ["unstable"], optional = true }
 serde_json = { version = "1", optional = true }
+pallas-codec = { path = "../pallas-codec", optional = true }
 
 [features]
 header-version = []
 transaction-fields = []
+holding-fields = ["dep:pallas-codec"]
 v1 = ["dep:pallas-utxorpc", "dep:serde_json"]

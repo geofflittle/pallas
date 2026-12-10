@@ -21,7 +21,7 @@ fn main() {
 
     let (mut blocks, mut decoded, mut linked, mut dijkstra) = (0usize, 0usize, 0usize, 0usize);
     let (mut transactions, mut header_version, mut transaction_fields) = (0usize, 0usize, 0usize);
-    let mut mapped = 0usize;
+    let (mut mapped, mut holding_fields) = (0usize, 0usize);
     let mut at = 0;
     while at < bytes.len() {
         let length = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
@@ -50,6 +50,9 @@ fn main() {
             if transaction_fields_read(&tx) {
                 transaction_fields += 1;
             }
+            if holds_fields(&tx) {
+                holding_fields += 1;
+            }
         }
     }
     let or_none = |count: usize, read: bool| {
@@ -59,12 +62,52 @@ fn main() {
             "none".to_string()
         }
     };
+    let holding_fields = if cfg!(feature = "holding-fields") {
+        format!(" transactions_holding_fields={holding_fields}")
+    } else {
+        String::new()
+    };
     println!(
-        "COUNTED blocks={blocks} decoded={decoded} linked={linked} dijkstra={dijkstra} header_version={} transactions={transactions} transaction_fields={} mapped_v1={}",
+        "COUNTED blocks={blocks} decoded={decoded} linked={linked} dijkstra={dijkstra} header_version={} transactions={transactions} transaction_fields={}{holding_fields} mapped_v1={}",
         or_none(header_version, cfg!(feature = "header-version")),
         or_none(transaction_fields, cfg!(feature = "transaction-fields")),
         or_none(mapped, cfg!(feature = "v1")),
     );
+}
+
+/// Whether the transaction's body bytes hold any of the keys 7, 11, 21, 22 and 24 to 27, read by the generic CBOR decoder.
+#[cfg(feature = "holding-fields")]
+fn holds_fields(tx: &pallas_traverse::MultiEraTx) -> bool {
+    use pallas_codec::minicbor::{Decoder, data::Type};
+    use pallas_traverse::MultiEraTx;
+
+    let body = match tx {
+        MultiEraTx::Conway(x) => x.transaction_body.raw_cbor(),
+        MultiEraTx::Dijkstra(x) => x.transaction_body.raw_cbor(),
+        _ => panic!("a transaction body of an era this count does not read"),
+    };
+    let mut d = Decoder::new(body);
+    let length = d.map().expect("a transaction body map");
+    let mut entries = 0u64;
+    let mut holds = false;
+    loop {
+        match length {
+            Some(n) if entries == n => break,
+            None if d.datatype().expect("a body entry") == Type::Break => break,
+            _ => {}
+        }
+        let key = d.u64().expect("a body key");
+        holds |= [7, 11, 21, 22, 24, 25, 26, 27].contains(&key);
+        d.skip().expect("a body value");
+        entries += 1;
+    }
+    holds
+}
+
+/// Whether the transaction's body bytes hold any of the keys 7, 11, 21, 22 and 24 to 27, read by the generic CBOR decoder.
+#[cfg(not(feature = "holding-fields"))]
+fn holds_fields(_: &pallas_traverse::MultiEraTx) -> bool {
+    false
 }
 
 /// The ledger the mapper reads, which resolves no output and knows no slot time.

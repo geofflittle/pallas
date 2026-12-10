@@ -3,6 +3,7 @@
 # Usage: run.sh <pallas checkout> <work dir> <cargo target dir>
 # The checkout holds the stack revisions and the generated values reader at fdeb2c2bd.
 # Each revision builds alone in the target dir, which is removed before the next.
+# The transactions holding a body field come from the body bytes, not the revision's model, so only the stack head counts them.
 # Expected: one line per revision, the base and #914 and #911 refusing some generated values and #875 onward reading all 360 alike.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -64,7 +65,7 @@ done <<EOF
 ed55eade6 911 header-version
 a843c0a9c 875 header-version
 0df2d10f7 915 header-version,transaction-fields
-bc0b2ed8b 835 header-version,transaction-fields,v1
+bc0b2ed8b 835 header-version,transaction-fields,holding-fields,v1
 EOF
 
 # Each generated value the base does not read as the ledger does, with the first PR at whose head it does.
