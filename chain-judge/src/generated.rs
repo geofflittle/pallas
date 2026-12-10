@@ -83,9 +83,6 @@ pub fn parse(text: &str) -> Result<Generated, String> {
     })
 }
 
-/// The pallas revision `data/run-box.sh` builds to write the committed detail.
-pub const GENERATED_PALLAS: &str = "fdeb2c2bd";
-
 /// The committed generated values detail.
 pub static GENERATED: LazyLock<Generated> = LazyLock::new(|| {
     parse(include_str!("../data/generated.tsv"))

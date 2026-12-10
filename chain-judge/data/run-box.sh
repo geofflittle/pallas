@@ -6,16 +6,24 @@ set -euo pipefail
 box=$1
 chosen=$2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+base=bc0b2ed8bd8a3d9ee3f5d601b5ab28d48907e79f
 head=fdeb2c2bd82a21bb29c343797d06e1ca4d4a0e30
 scp -q "$here/write_generated_detail.rs" "$box:/opt/work/write_generated_detail.rs"
-ssh "$box" bash -s "$head" "$chosen" <<'REMOTE'
+ssh "$box" bash -s "$base" "$head" "$chosen" <<'REMOTE'
 set -euo pipefail
-head=$1
-chosen=$2
+base=$1
+head=$2
+chosen=$3
 cd /opt/work
 [ -d pallas-pr21 ] || git clone -q https://github.com/geofflittle/pallas pallas-pr21
 cd pallas-pr21
-git fetch -q origin "$head"
+git fetch -q origin "$base" "$head"
+# The head is the stack head the page names, with only tests and test data added.
+git merge-base --is-ancestor "$base" "$head"
+if git diff --name-only "$base" "$head" | grep -vE '^(test_data/|pallas-primitives/src/dijkstra/tests\.rs$)'; then
+  echo "the head changes more than tests and test data" >&2
+  exit 1
+fi
 git checkout -q --force "$head"
 git clean -qfd
 git submodule update -q --init cardano-blueprint

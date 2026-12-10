@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
-use crate::generated::{GENERATED, GENERATED_PALLAS};
+use crate::generated::GENERATED;
 use crate::judge::Judgement;
 
 /// The pallas revision every judgement on the page comes from, the rev the manifest pins.
@@ -74,9 +74,8 @@ pub fn view(followed: &Followed, relay: &str) -> View {
     };
     let scoreboard = vec![
         Row {
-            title: "Decode each block",
-            explanation: "pallas reads each block the relay sends into its own types. \
-                A block pallas cannot decode is a block that a wallet, indexer or explorer built on pallas cannot show.",
+            title: "Decode",
+            explanation: "pallas decodes each block the relay sends.",
             pr: None,
             base: Cell::Recorded {
                 pass: 27284,
@@ -86,10 +85,8 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             head: live(c.decoded, 0),
         },
         Row {
-            title: "Compute each block's hash",
-            explanation: "Each block names the hash of the block before it. \
-                pallas must compute that same hash, or it cannot link blocks into a chain or look a block up by its hash. \
-                At the base, pallas computes a different hash for every Dijkstra block, and #911 fixes it.",
+            title: "Block hash",
+            explanation: "pallas computes each block's hash as the next block names it.",
             pr: Some(911),
             base: Cell::Recorded {
                 pass: 9727,
@@ -99,10 +96,8 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             head: live(c.linked, c.waiting),
         },
         Row {
-            title: "Turn each block into a UTxO RPC v1 message",
-            explanation: "UTxO RPC is the interface Dolos serves to wallets and indexers. \
-                pallas maps each block onto its v1 message, and a block that fails to map never reaches those clients. \
-                The base has no v1 mapper, and #835 adds it.",
+            title: "UTxO RPC v1",
+            explanation: "pallas maps each block onto a UTxO RPC v1 message.",
             pr: Some(835),
             base: Cell::NotAvailable {
                 reason: "no v1 mapper at this revision",
@@ -110,10 +105,8 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             head: live(c.mapped, 0),
         },
         Row {
-            title: "Read every kind of Dijkstra value",
-            explanation: "The chain holds only what its block producers chose to include, so many Dijkstra types never appear on it. \
-                The cardano-ledger generator at 7e72138b makes values of every Dijkstra type, the ledger's own decoder keeps the ones it accepts, \
-                and pallas must read each one with the same field values the ledger reads.",
+            title: "Generated values",
+            explanation: "pallas reads each Dijkstra value the ledger generates as the ledger does.",
             pr: None,
             base: Cell::NotAvailable {
                 reason: "not run at this revision",
@@ -122,7 +115,7 @@ pub fn view(followed: &Followed, relay: &str) -> View {
                 pass: GENERATED.agreeing(),
                 of: GENERATED.values.len(),
                 run: format!(
-                    "pallas {GENERATED_PALLAS} against the readings of cardano-ledger {} on 2026-12-09",
+                    "pallas {PALLAS_REVISION} with the generated values test added, against cardano-ledger {}",
                     &GENERATED.ledger_commit[..9]
                 ),
             },
@@ -220,7 +213,7 @@ mod tests {
                         "kind": "recorded",
                         "pass": 360,
                         "of": 360,
-                        "run": "pallas fdeb2c2bd against the readings of cardano-ledger 7e72138b4 on 2026-12-09"
+                        "run": "pallas bc0b2ed8b with the generated values test added, against cardano-ledger 7e72138b4"
                     }
                 ]),
             ]
@@ -228,12 +221,78 @@ mod tests {
     }
 
     #[test]
-    fn every_row_has_a_title_and_an_explanation() {
+    fn every_row_has_a_short_title_and_one_short_sentence() {
         let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
         for row in v["scoreboard"].as_array().unwrap() {
-            assert!(!row["title"].as_str().unwrap().is_empty());
-            assert!(row["explanation"].as_str().unwrap().len() > 80);
+            let title = row["title"].as_str().unwrap();
+            assert!((1..=3).contains(&words(title)), "{title}");
+            assert!(short_sentence(row["explanation"].as_str().unwrap()));
         }
+    }
+
+    #[test]
+    fn every_paragraph_of_the_page_is_one_short_sentence() {
+        let page = include_str!("../page/index.html");
+        let paragraphs = page
+            .split("<p")
+            .skip(1)
+            .filter_map(|p| p.split_once('>').map(|(_, rest)| rest))
+            .filter_map(|p| p.split("</p>").next())
+            .collect::<Vec<_>>();
+        assert!(!paragraphs.is_empty());
+        for p in paragraphs {
+            assert!(short_sentence(&strip_tags(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_long_or_two_sentence_text_is_told_apart() {
+        assert!(short_sentence("pallas decodes each block the relay sends."));
+        assert!(!short_sentence(
+            "pallas decodes each block. The relay sends it."
+        ));
+        assert!(!short_sentence(
+            "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen."
+        ));
+    }
+
+    fn words(text: &str) -> usize {
+        text.split_whitespace().count()
+    }
+
+    fn short_sentence(text: &str) -> bool {
+        let text = text.trim();
+        let inner = text.strip_suffix('.').unwrap_or(text);
+        !text.is_empty() && words(text) <= 15 && !inner.contains(". ")
+    }
+
+    fn strip_tags(html: &str) -> String {
+        let mut out = String::new();
+        let mut inside = false;
+        for c in html.chars() {
+            match c {
+                '<' => inside = true,
+                '>' => inside = false,
+                _ if !inside => out.push(c),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_generated_run_names_the_stack_head_and_the_script_builds_on_it() {
+        let script = include_str!("../data/run-box.sh");
+        let base = script
+            .lines()
+            .find_map(|l| l.strip_prefix("base="))
+            .unwrap();
+        assert!(base.starts_with(PALLAS_REVISION));
+        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let run = v["scoreboard"][3]["head"]["run"].as_str().unwrap();
+        assert!(run.starts_with(&format!(
+            "pallas {PALLAS_REVISION} with the generated values test added"
+        )));
     }
 
     #[test]

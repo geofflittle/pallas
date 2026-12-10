@@ -45,7 +45,7 @@
 <body>
 <main>
   <h1>Upstream pallas reads the Musashi chain, live</h1>
-  <p class="milestone">The milestone: a developer using upstream pallas can read any Dijkstra block and protocol parameters the ledger accepts. They can decode them, get a block's correct hash, read its transactions and sub transactions, and serve all of it over UTxO RPC v1.</p>
+  <p class="milestone">The milestone: upstream pallas decodes, hashes and serves every Dijkstra block the ledger accepts.</p>
   <p class="status" id="status">Connecting.</p>
 
   <h2>Scoreboard</h2>
@@ -55,32 +55,32 @@
         <th>What is checked</th>
         <th>Before: pallas <a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">dijkstra 1cc2fe8ba</a></th>
         <th>After: the PR stack at <a id="head-link" href="#">head</a></th>
-        <th>Moved by</th>
+        <th>PR</th>
       </tr>
     </thead>
     <tbody id="scoreboard"></tbody>
   </table>
-  <p class="note">A live count covers every block of the chain from its first block to now, judged by this program since it started. A recorded count comes from the run it names.</p>
+  <p class="note">Live counts cover every block so far, and recorded counts name their run.</p>
 
   <h2>Live feed</h2>
-  <p class="note">Click a block to see how each revision of pallas reads it, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
+  <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
   <table class="feed">
     <thead>
       <tr><th>Height</th><th>Slot</th><th>Hash</th><th>Transactions</th><th>Leios certificate</th><th>Decode</th><th>Header hash</th><th>UTxO RPC v1</th></tr>
     </thead>
     <tbody id="feed"></tbody>
   </table>
-  <p class="note">A block with a Leios certificate certifies an endorser block. The transactions of that endorser block arrive with it from the node, and reading them is the next milestone.</p>
+  <p class="note">Reading a certified endorser block's transactions is the next milestone.</p>
 
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
-    <p class="note">The same bytes, read by pallas at the base and at the stack head, live. The hash the next block names is the hash the node gives the block.</p>
+    <p class="note">Each revision's hash is checked against the hash the next block names.</p>
     <table class="side">
       <thead><tr><th></th><th>Base: pallas <span id="detail-base-rev"></span></th><th>Stack head: pallas <span id="detail-head-rev"></span></th></tr></thead>
       <tbody id="detail-sides"></tbody>
     </table>
     <h2>What each revision reads</h2>
-    <p class="note">Rows where the two revisions read something different are shaded. A field one revision does not read shows as not read.</p>
+    <p class="note">Shaded rows are fields the two revisions read differently.</p>
     <table class="fields">
       <thead><tr><th>Field</th><th>Base</th><th>Stack head</th><th></th></tr></thead>
       <tbody id="detail-fields"></tbody>
@@ -93,8 +93,8 @@
 
   <h2 id="generated">Generated Dijkstra values</h2>
   <p class="note" id="generated-summary">Loading.</p>
-  <p class="note">The values come from the cardano-ledger generator at the commit named here, kept only when the ledger's own decoder accepts them. For each, the ledger's reading and pallas's reading are flattened into paths and leaf values and compared. The comparison is one run, committed with the command that writes it.</p>
-  <h2>One value with a Leios certificate, side by side</h2>
+  <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
+  <h2 id="generated-chosen">One value with a Leios certificate</h2>
   <table class="fields">
     <thead><tr><th>Path</th><th>cardano-ledger reads</th><th>pallas reads</th><th></th></tr></thead>
     <tbody id="generated-leaves"></tbody>
@@ -108,9 +108,9 @@
   </details>
 
   <h2>Run it yourself</h2>
-  <p>This page comes from one Rust program that follows IOG's relay from the first block and judges each block with pallas at the revision its manifest pins. With a Rust toolchain, from a clone of its repository:</p>
+  <p>One Rust program follows IOG's relay and judges each block with pallas:</p>
   <pre>cargo run --release --manifest-path chain-judge/Cargo.toml</pre>
-  <p class="note">It serves this same page at http://127.0.0.1:8164/. The repository is not public yet.</p>
+  <p class="note">It serves this page at http://127.0.0.1:8164/ from a repository not yet public.</p>
 </main>
 <script>
   let view = null;
@@ -225,10 +225,11 @@
     const chosen = [...new Set(g.leaves.map((l) => l.value))].join(", ");
     document.getElementById("generated-summary").replaceChildren(
       el("span", { className: "count " + (same === g.values.length ? "pass" : "fail"), textContent: same + " of " + g.values.length }),
-      " generated values read the same in pallas as in cardano-ledger ",
+      " values read the same in pallas and cardano-ledger ",
       el("a", { href: "https://github.com/IntersectMBO/cardano-ledger/commit/" + g.ledger_commit, textContent: g.ledger_commit.slice(0, 9) }),
-      ". The value shown side by side is " + chosen + ".",
+      ".",
     );
+    document.getElementById("generated-chosen").textContent = "One value with a Leios certificate: " + chosen;
     document.getElementById("generated-leaves").replaceChildren(...g.leaves.map((l) =>
       el("tr", { className: l.ledger === l.pallas ? "" : "differs" }, [
         el("td", { className: "mono", textContent: l.path }),
