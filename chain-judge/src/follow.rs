@@ -140,7 +140,7 @@ fn fetchable(
             let hash = last
                 .previous
                 .clone()
-                .ok_or("a header after the first names no previous block")?;
+                .ok_or("a header after the first has no previous block hash")?;
             Ok(Some((pending.len() - 1, hash)))
         }
         _ => Ok(None),
@@ -159,7 +159,7 @@ async fn fetch(
             Some(next) => next
                 .previous
                 .clone()
-                .ok_or_else(|| "a header after the first names no previous block".to_string()),
+                .ok_or_else(|| "a header after the first has no previous block hash".to_string()),
             None => Ok(last_hash.to_vec()),
         }
     };

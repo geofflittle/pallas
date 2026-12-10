@@ -1,4 +1,4 @@
-//! Judges one block with pallas: whether it decodes, whether its hash is the one the next header names, and whether it maps onto UTxO RPC v1.
+//! Judges one block with pallas: whether it decodes, whether its hash is the previous block hash in the next header, and whether it maps onto UTxO RPC v1.
 
 use pallas_codec::minicbor::Decoder;
 use std::panic::{self, AssertUnwindSafe};
@@ -8,7 +8,7 @@ use pallas_traverse::MultiEraBlock;
 use pallas_utxorpc::{LedgerContext, TxoRef, UtxoMap};
 use serde::Serialize;
 
-/// What pallas made of one block, and whether its hash is the one the next header names.
+/// What pallas made of one block, and whether its hash is the previous block hash in the next header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Judgement {
     pub slot: u64,
@@ -41,7 +41,7 @@ pub enum Mapping {
     Failed { error: String },
 }
 
-/// Whether a block's pallas hash is the previous hash its successor's header names.
+/// Whether a block's pallas hash is the previous block hash in its successor's header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Link {
@@ -50,7 +50,7 @@ pub enum Link {
     Waiting,
 }
 
-/// Judges a block given the previous hash its successor's header names, or `None` while it has no successor.
+/// Judges a block given the previous block hash in its successor's header, or `None` while it has no successor.
 pub fn judge(block: &[u8], next_previous: Option<&[u8]>) -> Result<Judgement, String> {
     let (slot, _) = block_slot_and_previous(block)?;
     let reading = match MultiEraBlock::decode(block) {
@@ -78,7 +78,7 @@ pub fn judge(block: &[u8], next_previous: Option<&[u8]>) -> Result<Judgement, St
 }
 
 impl Judgement {
-    /// Sets the link from the previous hash the successor's header names, or to waiting with no successor.
+    /// Sets the link from the previous block hash in the successor's header, or to waiting with no successor.
     pub fn link_to(&mut self, next_previous: Option<&[u8]>) {
         self.link = match (next_previous, &self.reading) {
             (None, _) => Link::Waiting,
@@ -91,12 +91,12 @@ impl Judgement {
         };
     }
 
-    /// Whether the base's hash of the block is the hash the next header names.
+    /// Whether the base's hash of the block is the previous block hash in the next header.
     pub fn base_linked(&self) -> bool {
         self.base_hash.is_some() && self.base_hash == self.node_hash()
     }
 
-    /// The hash the node records for the block, known once its successor's header names it.
+    /// The hash the node records for the block, known once its successor's header arrives.
     pub fn node_hash(&self) -> Option<String> {
         match (&self.link, &self.reading) {
             (Link::Linked, Reading::Decoded { hash, .. }) => Some(hash.clone()),

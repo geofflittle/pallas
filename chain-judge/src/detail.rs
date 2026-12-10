@@ -128,7 +128,7 @@ pub struct Detail {
     pub v1_comparison: Comparison,
 }
 
-/// What one revision of pallas made of the block, its hash marked against the hash the next block names or, until then, the other revision's hash.
+/// What one revision of pallas made of the block, its hash marked against the previous block hash in the next header or, until then, the other revision's hash.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Side {
@@ -141,7 +141,7 @@ pub enum Side {
     },
 }
 
-/// Whether a revision's hash of the block is the hash the next block names.
+/// Whether a revision's hash of the block is the previous block hash in the next header.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HashCheck {

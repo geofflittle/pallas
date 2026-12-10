@@ -65,7 +65,7 @@ impl Chain {
         self.latest_certifying.as_ref().map(|(index, _)| *index)
     }
 
-    /// Judges a block that extends the chain and links its predecessor to the previous hash its header names.
+    /// Judges a block that extends the chain and links its predecessor to the previous block hash in its header.
     pub fn forward(&mut self, block: &[u8]) -> Result<(), String> {
         let judgement = judge(block, None)?;
         let (_, previous) = block_slot_and_previous(block)?;

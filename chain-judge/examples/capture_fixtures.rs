@@ -2,7 +2,7 @@
 //!
 //! Usage: capture_fixtures <host:port> <network magic> <slot> <hash> <count> <out dir>
 //! Writes the `count` blocks after the point `slot`, `hash` as `<out dir>/<k>.cbor`, and
-//! `<out dir>/expected.tsv`, one line per block: k, slot, the hash the next header names.
+//! `<out dir>/expected.tsv`, one line per block: k, slot, the previous block hash in the next header.
 
 use std::env;
 use std::fs;
@@ -48,7 +48,7 @@ async fn main() {
                     header_slot_and_previous(&h.cbor).expect("header read by position");
                 headers.push((
                     slot,
-                    previous.expect("a header after the point names its previous block"),
+                    previous.expect("a header after the point has a previous block hash"),
                 ));
             }
             NextResponse::RollBackward(_, _) => {}

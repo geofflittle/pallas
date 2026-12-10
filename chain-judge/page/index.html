@@ -78,10 +78,10 @@
     </thead>
     <tbody id="scoreboard"></tbody>
   </table>
-  <p class="note">Live counts cover every block so far, and recorded counts name their run.</p>
+  <p class="note">Live counts cover every block so far, and each recorded count states its run.</p>
 
   <h2>What each PR adds</h2>
-  <p class="note">Each box sets a PR's head beside the head below it, in one recorded run.</p>
+  <p class="note">Each box compares a PR's head with the head below it, in one recorded run.</p>
   <div id="ladder"></div>
 
   <h2>Live feed</h2>
@@ -97,7 +97,7 @@
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
     <p class="note">Base is pallas <span id="detail-base-rev"></span>, stack head is pallas <span id="detail-head-rev"></span>.</p>
-    <p class="note">Each revision's hash is checked against the hash the next block names.</p>
+    <p class="note">Each revision's hash is checked against the previous block hash in the next header.</p>
     <div id="detail-hash"></div>
     <h2>What each revision reads</h2>
     <p class="note">Highlighted characters differ between the two readings.</p>
@@ -124,7 +124,7 @@
   </details>
 
   <h2>Run it yourself</h2>
-  <p>One Rust program follows IOG's relay and judges each block with pallas:</p>
+  <p>One Rust program follows IOG's relay and checks each block with pallas:</p>
   <pre>cargo run --release --manifest-path chain-judge/Cargo.toml</pre>
   <p class="note">It serves this page at http://127.0.0.1:8164/ from a repository not yet public.</p>
 </main>
@@ -167,7 +167,7 @@
     const d = r.reading;
     const decoded = d.kind === "decoded";
     const link = r.link.kind === "linked" ? verdict("linked", "pass")
-      : r.link.kind === "broken" ? verdict("broken", "fail", "the next block names " + r.link.expected)
+      : r.link.kind === "broken" ? verdict("broken", "fail", "the previous block hash in the next header is " + r.link.expected)
       : verdict("waiting for the next block", "wait");
     const mapping = !decoded ? verdict("not decoded", "fail")
       : d.mapping.kind === "mapped" ? verdict("mapped", "pass") : verdict("fails", "fail", d.mapping.error);
@@ -268,7 +268,7 @@
     document.getElementById("detail-head-rev").textContent = view ? view.pallas_revision : "";
     const named = d.next_names === null ? "not yet, this is the newest block" : [{ text: d.next_names, differs: false }];
     document.getElementById("detail-hash").replaceChildren(pair("Block hash", "", null, [
-      line("Named by the next block", named),
+      line("Previous block hash in the next header", named),
       hashLine("Base", d.base),
       hashLine("Stack head", d.head),
     ], d.hash_comparison));
@@ -344,7 +344,7 @@
     const s = document.getElementById("status");
     const parts = ["Following ", el("b", { textContent: view.relay }), " with pallas " + view.pallas_revision + ". "];
     parts.push(view.at_tip ? "At the tip of the chain. " : "Catching up from the first block. ");
-    if (view.last_block_at_ms !== null) parts.push("Last block judged " + ago(view.last_block_at_ms) + ".");
+    if (view.last_block_at_ms !== null) parts.push("Last block checked " + ago(view.last_block_at_ms) + ".");
     if (view.error !== null) parts.push(el("span", { className: "error", textContent: " The connection failed and is retried: " + view.error }));
     s.replaceChildren(...parts);
   }

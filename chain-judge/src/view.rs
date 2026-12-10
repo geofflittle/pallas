@@ -84,7 +84,7 @@ pub fn view(followed: &Followed, relay: &str) -> View {
         },
         Row {
             title: "Block hash",
-            explanation: "pallas computes each block's hash as the next block names it.",
+            explanation: "pallas hashes each block to the previous block hash in the next header.",
             pr: Some(911),
             base: live(c.base_linked, c.waiting),
             head: live(c.linked, c.waiting),

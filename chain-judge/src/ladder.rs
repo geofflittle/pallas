@@ -53,7 +53,7 @@ const ADDS: [(u32, &str); 5] = [
     ),
     (
         911,
-        "Hashes each Dijkstra block as the next header names it.",
+        "Hashes each Dijkstra block to the previous block hash in the next header.",
     ),
     (
         875,
@@ -65,7 +65,7 @@ const ADDS: [(u32, &str); 5] = [
     ),
     (
         835,
-        "Maps each block to the UTxO RPC v1 message the heads below cannot serve.",
+        "Maps each block to a UTxO RPC v1 message, which the heads below cannot.",
     ),
 ];
 

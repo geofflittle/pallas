@@ -1,8 +1,8 @@
-//! Writes every block of the chain a node serves, from its first block to the tip, with the hash the next header names for each.
+//! Writes every block of the chain a node serves, from its first block to the tip, with the previous block hash in the next header for each.
 //!
 //! Usage: dump_chain <host:port> <network magic> <out dir>
 //! Writes `<out dir>/blocks.bin`, each block as a four byte big endian length and its bytes, and
-//! `<out dir>/named.tsv`, one line per block: k, slot, the hash the next header names.
+//! `<out dir>/named.tsv`, one line per block: k, slot, the previous block hash in the next header.
 
 use std::env;
 use std::fs;
