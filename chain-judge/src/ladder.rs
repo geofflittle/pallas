@@ -60,7 +60,7 @@ const ADDS: [(u32, &str); 5] = [
     ),
     (
         915,
-        "Reads transaction body fields the heads below have no accessor for.",
+        "Reads all 371,668 transactions holding a body field the heads below have no accessor for.",
     ),
     (
         835,
@@ -273,6 +273,32 @@ mod tests {
         for step in LADDER.iter() {
             assert!(short_sentence(step.adds), "#{}: {}", step.pr, step.adds);
         }
+    }
+
+    #[test]
+    fn the_transaction_fields_sentence_names_the_count_it_reads() {
+        let grouped = |n: usize| {
+            let digits = n.to_string();
+            let mut out = String::new();
+            for (i, c) in digits.chars().enumerate() {
+                if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                    out.push(',');
+                }
+                out.push(c);
+            }
+            out
+        };
+        let step = LADDER.iter().find(|s| s.pr == 915).expect("#915");
+        let fields = step
+            .measures
+            .iter()
+            .find(|m| m.name == "Transaction fields")
+            .expect("a transaction fields count");
+        let Cell::Recorded { pass, .. } = fields.at else {
+            panic!("#915 reads transaction fields: {:?}", fields.at)
+        };
+        let count = format!(" {} ", grouped(pass));
+        assert!(step.adds.contains(&count), "{count} in {}", step.adds);
     }
 
     #[test]
