@@ -59,7 +59,7 @@ const CAUSES: [(&str, Cause); 11] = [
     (
         BLOCK_HASH,
         Cause::Known {
-            sentence: "The base hashes the whole header and #911, like the node, hashes body and signature.",
+            sentence: "#911 and the node hash header body then signature bytes, the base the CBOR array.",
             pr: 911,
         },
     ),
