@@ -34,10 +34,13 @@
   .feed tbody tr { cursor: pointer; }
   .feed tbody tr:hover { background: #eef2f7; }
   .feed tbody tr.open { background: #e3ecf7; }
-  .side td { font-size: 14px; }
-  .wrap { word-break: break-all; }
-  .fields td.value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; max-width: 420px; }
-  .fields tr.differs { background: #fbeeee; }
+  .pair { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #fff; max-width: 760px; }
+  .pair.differs { border-color: #e2b4b2; background: #fdf6f6; }
+  .pair-head { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
+  .pair .who { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .pair .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.4; white-space: break-spaces; word-break: break-all; }
+  .pair .v mark { background: #f4c2bd; color: inherit; }
+  .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
 </style>
@@ -74,17 +77,12 @@
 
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
+    <p class="note">Base is pallas <span id="detail-base-rev"></span>, stack head is pallas <span id="detail-head-rev"></span>.</p>
     <p class="note">Each revision's hash is checked against the hash the next block names.</p>
-    <table class="side">
-      <thead><tr><th></th><th>Base: pallas <span id="detail-base-rev"></span></th><th>Stack head: pallas <span id="detail-head-rev"></span></th></tr></thead>
-      <tbody id="detail-sides"></tbody>
-    </table>
+    <div id="detail-hash"></div>
     <h2>What each revision reads</h2>
-    <p class="note">Shaded rows are fields the two revisions read differently.</p>
-    <table class="fields">
-      <thead><tr><th>Field</th><th>Base</th><th>Stack head</th><th></th></tr></thead>
-      <tbody id="detail-fields"></tbody>
-    </table>
+    <p class="note">Highlighted characters differ between the two readings.</p>
+    <div id="detail-fields"></div>
     <details>
       <summary>The UTxO RPC v1 message the stack head serves for this block</summary>
       <pre class="json" id="detail-v1"></pre>
@@ -95,10 +93,7 @@
   <p class="note" id="generated-summary">Loading.</p>
   <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
   <h2 id="generated-chosen">One value with a Leios certificate</h2>
-  <table class="fields">
-    <thead><tr><th>Path</th><th>cardano-ledger reads</th><th>pallas reads</th><th></th></tr></thead>
-    <tbody id="generated-leaves"></tbody>
-  </table>
+  <div id="generated-leaves"></div>
   <details>
     <summary>Every generated value</summary>
     <table>
@@ -173,15 +168,29 @@
   let openIndex = null;
   let openWaits = false;
 
-  function hashCell(hash, check) {
-    const words = { matches: ["is the hash the next block names", "pass"], differs: ["is not the hash the next block names", "fail"], waiting: ["waiting for the next block to name it", "wait"] };
-    const [text, cls] = words[check];
-    return el("td", {}, [el("span", { className: "mono wrap", textContent: hash }), el("span", { className: "kind " + cls, textContent: text })]);
+  function marker(same) {
+    return el("span", { className: same ? "pass" : "fail", textContent: same ? "same" : "differs" });
   }
 
-  function sideCell(s) {
-    if (s.kind === "refused") return el("td", { className: "fail" }, ["does not decode: " + s.error]);
-    return hashCell(s.hash, s.hash_check);
+  function line(who, value, mark) {
+    const content = Array.isArray(value)
+      ? value.map((r) => r.differs ? el("mark", { textContent: r.text }) : r.text)
+      : [el("span", { className: "absent", textContent: value })];
+    return [el("div", { className: "who" }, mark ? [who + " ", mark] : [who]), el("div", { className: "v" }, content)];
+  }
+
+  function pair(title, titleClass, same, lines) {
+    const head = [el("span", { className: titleClass, textContent: title })];
+    if (same !== null) head.push(marker(same));
+    return el("div", { className: "pair" + (same === false ? " differs" : "") }, [el("div", { className: "pair-head" }, head), ...lines.flat()]);
+  }
+
+  const hashWords = { matches: ["same", "pass"], differs: ["differs", "fail"], waiting: ["waiting for the next block", "wait"] };
+
+  function hashLine(who, s) {
+    if (s.kind === "refused") return line(who, "does not decode: " + s.error, el("span", { className: "fail", textContent: "differs" }));
+    const [text, cls] = hashWords[s.hash_check];
+    return line(who, s.hash, el("span", { className: cls, textContent: text }));
   }
 
   function showDetail(d) {
@@ -191,16 +200,16 @@
     document.getElementById("detail-title").textContent = "Block " + d.index.toLocaleString() + " at slot " + d.slot.toLocaleString();
     document.getElementById("detail-base-rev").textContent = view ? view.base_revision : "";
     document.getElementById("detail-head-rev").textContent = view ? view.pallas_revision : "";
-    document.getElementById("detail-sides").replaceChildren(
-      el("tr", {}, [el("td", { textContent: "Block hash" }), sideCell(d.base), sideCell(d.head)]),
-      el("tr", {}, [el("td", { textContent: "Hash the next block names" }), el("td", { colSpan: 2, className: "mono wrap", textContent: d.next_names === null ? "not yet, this is the newest block" : d.next_names })]),
-    );
+    const named = d.next_names === null ? "not yet, this is the newest block" : [{ text: d.next_names, differs: false }];
+    document.getElementById("detail-hash").replaceChildren(pair("Block hash", "", null, [
+      line("Named by the next block", named),
+      hashLine("Base", d.base),
+      hashLine("Stack head", d.head),
+    ]));
     document.getElementById("detail-fields").replaceChildren(...d.fields.map((f) =>
-      el("tr", { className: f.agreement === "differs" ? "differs" : "" }, [
-        el("td", { textContent: f.name }),
-        el("td", { className: "value", textContent: f.base === null ? "not read" : f.base }),
-        el("td", { className: "value", textContent: f.head === null ? "not read" : f.head }),
-        el("td", { className: f.agreement === "same" ? "pass" : "fail", textContent: f.agreement === "same" ? "same" : "differs" }),
+      pair(f.name, "", f.agreement === "same", [
+        line("Base", f.base === null ? "not read" : f.base),
+        line("Stack head", f.head === null ? "not read" : f.head),
       ])));
     document.getElementById("detail-v1").textContent = d.v1.kind === "mapped" ? JSON.stringify(d.v1.message, null, 2) : "does not map: " + d.v1.error;
     if (view) document.getElementById("feed").replaceChildren(...view.feed.map(row));
@@ -231,11 +240,9 @@
     );
     document.getElementById("generated-chosen").textContent = "One value with a Leios certificate: " + chosen;
     document.getElementById("generated-leaves").replaceChildren(...g.leaves.map((l) =>
-      el("tr", { className: l.ledger === l.pallas ? "" : "differs" }, [
-        el("td", { className: "mono", textContent: l.path }),
-        el("td", { className: "value", textContent: l.ledger }),
-        el("td", { className: "value", textContent: l.pallas }),
-        el("td", { className: l.ledger === l.pallas ? "pass" : "fail", textContent: l.ledger === l.pallas ? "same" : "differs" }),
+      pair(l.path, "mono", l.agreement === "same", [
+        line("cardano-ledger", l.ledger),
+        line("pallas", l.pallas),
       ])));
     document.getElementById("generated-values").replaceChildren(...g.values.map((v) =>
       el("tr", {}, [

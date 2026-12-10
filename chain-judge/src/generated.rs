@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use serde::Serialize;
 
 use crate::detail::Agreement;
+use crate::marks::{Run, marked};
 
 /// Every generated value's verdict, and the leaves of the chosen values side by side.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -24,13 +25,14 @@ pub struct GeneratedValue {
     pub agreement: Agreement,
 }
 
-/// One path of a chosen value with what the ledger and pallas read there.
+/// One path of a chosen value with what the ledger and pallas read there, each marked against the other.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Leaf {
     pub value: String,
     pub path: String,
-    pub ledger: String,
-    pub pallas: String,
+    pub ledger: Vec<Run>,
+    pub pallas: Vec<Run>,
+    pub agreement: Agreement,
 }
 
 impl Generated {
@@ -70,8 +72,13 @@ pub fn parse(text: &str) -> Result<Generated, String> {
             ["leaf", value, path, ledger, pallas] => leaves.push(Leaf {
                 value: value.to_string(),
                 path: path.to_string(),
-                ledger: ledger.to_string(),
-                pallas: pallas.to_string(),
+                ledger: marked(ledger, pallas),
+                pallas: marked(pallas, ledger),
+                agreement: if ledger == pallas {
+                    Agreement::Same
+                } else {
+                    Agreement::Differs
+                },
             }),
             _ => return Err(at("not a commit, value or leaf line")),
         }
@@ -92,11 +99,13 @@ pub static GENERATED: LazyLock<Generated> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marks::plain;
 
     const SAMPLE: &str = "ledger_commit\t7e72138b\n\
         value\tblock-cddl-11\tblock\t24\t24\tequal\n\
         value\tppu-cddl-3\tppu\t7\t6\tdiffers\n\
-        leaf\tblock-cddl-11\t$.header.leios_cert\ttrue\ttrue\n";
+        leaf\tblock-cddl-11\t$.header.leios_cert\ttrue\ttrue\n\
+        leaf\tblock-cddl-11\t$.header.slot\t1204\t1294\n";
 
     #[test]
     fn a_detail_reads_its_commit_values_and_leaves() {
@@ -114,6 +123,12 @@ mod tests {
         );
         assert_eq!(g.agreeing(), 1);
         assert_eq!(g.leaves[0].path, "$.header.leios_cert");
+        assert_eq!(g.leaves[0].agreement, Agreement::Same);
+        assert_eq!(g.leaves[0].ledger, marked("true", "true"));
+        assert_eq!(g.leaves[1].agreement, Agreement::Differs);
+        assert_eq!(plain(&g.leaves[1].ledger), "1204");
+        assert_eq!(g.leaves[1].pallas, marked("1294", "1204"));
+        assert!(g.leaves[1].pallas.iter().any(|r| r.differs));
     }
 
     #[test]
@@ -129,7 +144,7 @@ mod tests {
         assert!(
             g.leaves
                 .iter()
-                .any(|l| l.path == "$.header.leios_cert" && l.ledger == "true")
+                .any(|l| l.path == "$.header.leios_cert" && plain(&l.ledger) == "true")
         );
         assert!(g.leaves.iter().any(|l| l.path == "$.leios_cert.signers"));
     }

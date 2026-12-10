@@ -246,6 +246,31 @@ mod tests {
     }
 
     #[test]
+    fn compared_values_share_one_box_and_break_at_any_character() {
+        let page = include_str!("../page/index.html");
+        let rule = page
+            .split(".pair .v {")
+            .nth(1)
+            .and_then(|r| r.split('}').next())
+            .unwrap_or("");
+        for declaration in [
+            "ui-monospace",
+            "white-space: break-spaces",
+            "word-break: break-all",
+        ] {
+            assert!(rule.contains(declaration), "{declaration}");
+        }
+        for column in [
+            "<th>Base</th>",
+            "<th>Stack head</th>",
+            "<th>cardano-ledger reads</th>",
+            "<th>pallas reads</th>",
+        ] {
+            assert!(!page.contains(column), "{column}");
+        }
+    }
+
+    #[test]
     fn a_long_or_two_sentence_text_is_told_apart() {
         assert!(short_sentence("pallas decodes each block the relay sends."));
         assert!(!short_sentence(
