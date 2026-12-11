@@ -684,8 +684,13 @@ pub(super) fn eval_tx_with_mode(
                     datum.into_iter().chain([&r.data, &context]).collect()
                 }
             };
+            let native = match language {
+                c::Language::PlutusV1 => n::Language::PlutusV1,
+                c::Language::PlutusV2 => n::Language::PlutusV2,
+                c::Language::PlutusV3 => n::Language::PlutusV3,
+            };
             let (result, calls) = evaluator::eval_native(
-                language.clone(),
+                native,
                 bytes,
                 &args,
                 cost_model(language.clone())?,

@@ -20,7 +20,8 @@ use amaru_uplc_native::{
     term::Term,
 };
 use pallas_codec::minicbor;
-use pallas_primitives::conway::{ExUnits, Language, PlutusData};
+use pallas_primitives::conway::{ExUnits, PlutusData};
+use pallas_primitives::dijkstra::Language;
 
 /// A builtin function of the native evaluation.
 pub use amaru_uplc_native::builtin::DefaultFunction as Builtin;
@@ -58,19 +59,15 @@ pub(crate) fn eval_native(
     let program = args.iter().fold(program, |program, arg| {
         program.apply(&arena, plutus_data_to_term(&arena, arg))
     });
-    let version = match language {
-        Language::PlutusV1 => PlutusVersion::V1,
-        Language::PlutusV2 => PlutusVersion::V2,
-        Language::PlutusV3 => PlutusVersion::V3,
+    let protocol = ProtocolVersion::new(12, 0);
+    let cost_model = match language {
+        Language::PlutusV1 => CostModel::new(PlutusVersion::V1, protocol, costs),
+        Language::PlutusV2 => CostModel::new(PlutusVersion::V2, protocol, costs),
+        Language::PlutusV3 => CostModel::new(PlutusVersion::V3, protocol, costs),
+        Language::PlutusV4 => CostModel::v4(costs),
     };
     let mut calls = Vec::new();
-    let result = run(
-        &arena,
-        program,
-        CostModel::new(version, ProtocolVersion::new(12, 0), costs),
-        initial,
-        &mut calls,
-    )?;
+    let result = run(&arena, program, cost_model, initial, &mut calls)?;
     if matches!(
         result.term,
         Err(amaru_uplc_native::machine::MachineError::Runtime(
@@ -88,10 +85,10 @@ pub(crate) fn eval_native(
         budget: units,
         logs: logs.clone(),
     });
-    // A V1 or V2 script succeeds by returning any value, a V3 script by returning unit.
+    // A V1 or V2 script succeeds by returning any value, a V3 or V4 script by returning unit.
     let returned = match (&result.term, language) {
         (Ok(_), Language::PlutusV1 | Language::PlutusV2) => true,
-        (Ok(term), Language::PlutusV3) => {
+        (Ok(term), Language::PlutusV3 | Language::PlutusV4) => {
             matches!(term, Term::Constant(c) if matches!(**c, Constant::Unit))
         }
         (Err(_), _) => false,
