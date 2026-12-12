@@ -1,0 +1,249 @@
+name: Node replies
+run-name: Node replies at ${{ inputs.repository || 'SundaeSwap-finance/pallas' }}@${{ inputs.ref || 'leios-musashi' }}
+
+# Writes the local state query replies of the node release the published Leios configuration names, at Origin and at a relay's tip, and reads them with pallas.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: The pallas repository whose test reads the replies
+        required: false
+        type: string
+      ref:
+        description: The branch or commit of that repository
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-replies
+  cancel-in-progress: false
+
+env:
+  PALLAS_REPOSITORY: ${{ inputs.repository || 'SundaeSwap-finance/pallas' }}
+  PALLAS_REF: ${{ inputs.ref || 'leios-musashi' }}
+  CONFIG_URL: https://book.play.dev.cardano.org/environments-pre/leios
+  IMAGE_REPOSITORY: ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet
+  RELAYS: leios1-rel-a-1.play.dev.cardano.org leios2-rel-b-1.play.dev.cardano.org leios3-rel-c-1.play.dev.cardano.org
+  MAGIC: 164
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      image: ${{ steps.release.outputs.image }}
+      node: ${{ steps.release.outputs.node }}
+      node-rev: ${{ steps.release.outputs.node-rev }}
+    steps:
+      - name: Name the release the published configuration needs
+        id: release
+        run: |
+          version=$(curl -fsS --retry 3 "$CONFIG_URL/config.json" | jq -r '.MinNodeVersion // empty')
+          if [[ ! $version =~ ^[0-9.]+-(.+)$ ]]; then
+            echo "::error::MinNodeVersion '$version' of $CONFIG_URL/config.json names no release tag"
+            exit 1
+          fi
+          tag=${BASH_REMATCH[1]}
+          # An empty docker configuration, so the pull sends no registry token.
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          docker pull -q "$IMAGE_REPOSITORY:$tag"
+          image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_REPOSITORY:$tag")
+          node=$(docker run --rm --entrypoint cardano-node "$image" --version | tr '\n' ' ')
+          if [[ ! $node =~ git\ rev\ ([0-9a-f]{40}) ]]; then
+            echo "::error::$image prints no git rev: $node"
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "image=$image"
+            echo "node=${node% }"
+            echo "node-rev=${BASH_REMATCH[1]}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  origin:
+    name: Origin
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: ${{ needs.release.outputs.image }}
+      REPLIES: test_data/node-replies/${{ needs.release.outputs.tag }}-origin-run-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PALLAS_REPOSITORY }}
+          ref: ${{ env.PALLAS_REF }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: checks
+          sparse-checkout: .github/node-replies
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the writer and the test
+        run: |
+          cargo build -p node-query-replies
+          cargo test --no-run -p pallas-network --features unstable --test node_replies
+      - name: Download the configuration
+        run: |
+          bash checks/.github/node-replies/replies.sh config "$RUNNER_TEMP/config"
+          jq '. + {TestDijkstraHardForkAtEpoch: 0}' "$RUNNER_TEMP/config/config.json" > "$RUNNER_TEMP/config.json"
+          mv "$RUNNER_TEMP/config.json" "$RUNNER_TEMP/config/config.json"
+      - name: Start the node
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipc"
+          DOCKER_CONFIG=$(mktemp -d) docker pull -q "$IMAGE"
+          docker run -d --name node --network none -v "$RUNNER_TEMP/config:/config:ro" -v "$RUNNER_TEMP/ipc:/ipc" \
+            --entrypoint cardano-node "$IMAGE" \
+            run --config /config/config.json --topology /config/topology.json --database-path /data/db --socket-path /ipc/node.socket
+      - name: Write the replies
+        env:
+          NODE: ${{ needs.release.outputs.node }}
+        run: |
+          note=$(jq -nc --arg node "$NODE" --arg image "$IMAGE" --arg config "$CONFIG_URL/" \
+            --arg run "$GITHUB_RUN_ID of $GITHUB_REPOSITORY" \
+            '{node: $node, image: $image,
+              config: "\($config) with TestDijkstraHardForkAtEpoch 0 added to config.json, run with no network",
+              written: "at Origin by run \($run)"}')
+          bash checks/.github/node-replies/replies.sh write "$RUNNER_TEMP/ipc/node.socket" "$REPLIES" "$note"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replies-origin
+          path: ${{ env.REPLIES }}
+          if-no-files-found: ignore
+      - name: Read the replies with pallas
+        run: cargo test -p pallas-network --features unstable --test node_replies -- --nocapture
+      - name: Show the node's log
+        if: always()
+        run: docker logs node 2>&1 | tail -40 || true
+
+  live:
+    name: Live
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      IMAGE: ${{ needs.release.outputs.image }}
+      NODE_REV: ${{ needs.release.outputs.node-rev }}
+      REPLIES: test_data/node-replies/${{ needs.release.outputs.tag }}-live-run-${{ github.run_id }}
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PALLAS_REPOSITORY }}
+          ref: ${{ env.PALLAS_REF }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: checks
+          sparse-checkout: .github/node-replies
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the writer and the test
+        run: |
+          cargo build -p node-query-replies
+          cargo test --no-run -p pallas-network --features unstable --test node_replies
+      - name: Find a relay that runs the release
+        id: relay
+        run: |
+          for relay in $RELAYS; do
+            meta=$(curl -fsS --retry 3 --max-time 30 "https://$relay/leios.tar.zst.meta.json" || echo '{}')
+            rev=$(jq -r '.node_rev // "none"' <<< "$meta")
+            echo "$relay runs $rev"
+            if [ "$rev" = "$NODE_REV" ]; then
+              jq -c . <<< "$meta" > "$RUNNER_TEMP/meta.json"
+              echo "relay=$relay" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::no relay publishes a snapshot of node rev $NODE_REV"
+          exit 1
+      - name: Restore the relay's snapshot
+        env:
+          RELAY: ${{ steps.relay.outputs.relay }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/data"
+          want=$(jq -r .sha256 "$RUNNER_TEMP/meta.json")
+          curl -fsS --retry 3 "https://$RELAY/leios.tar.zst" \
+            | tee >(sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/sha256") \
+            | zstd -dc | tar -x -C "$RUNNER_TEMP/data"
+          sleep 2
+          got=$(cat "$RUNNER_TEMP/sha256")
+          if [ "$got" != "$want" ]; then
+            echo "::error::the snapshot's sha256 is $got and its description names $want"
+            exit 1
+          fi
+          du -sh "$RUNNER_TEMP/data/db"
+          df -h /
+      - name: Start the node
+        run: |
+          bash checks/.github/node-replies/replies.sh config "$RUNNER_TEMP/config"
+          mkdir -p "$RUNNER_TEMP/ipc"
+          DOCKER_CONFIG=$(mktemp -d) docker pull -q "$IMAGE"
+          docker run -d --name node -v "$RUNNER_TEMP/config:/config:ro" -v "$RUNNER_TEMP/data:/data" -v "$RUNNER_TEMP/ipc:/ipc" \
+            --ulimit nofile=65535 --entrypoint cardano-node "$IMAGE" \
+            run --config /config/config.json --topology /config/topology.json --database-path /data/db --socket-path /ipc/node.socket
+      - name: Wait for the relay's tip
+        env:
+          RELAY: ${{ steps.relay.outputs.relay }}
+        run: |
+          start=$(date +%s)
+          while :; do
+            if [ "$(docker inspect -f '{{.State.Status}}' node)" != running ]; then
+              echo "::error::the node stopped"
+              exit 1
+            fi
+            ours=$(bash checks/.github/node-replies/replies.sh tip node 2>/dev/null || true)
+            theirs=$(bash checks/.github/node-replies/replies.sh relay-tip "$RELAY" 2>/dev/null || true)
+            echo "+$(( $(date +%s) - start ))s ours [$ours] $RELAY [$theirs]"
+            if [ -n "$ours" ] && [ -n "$theirs" ] && [ "${ours##* }" -ge "${theirs##* }" ]; then
+              break
+            fi
+            if [ $(( $(date +%s) - start )) -ge 3600 ]; then
+              echo "::error::the node did not reach the relay's tip within 3600s"
+              exit 1
+            fi
+            sleep 30
+          done
+      - name: Write the replies
+        env:
+          RELAY: ${{ steps.relay.outputs.relay }}
+          NODE: ${{ needs.release.outputs.node }}
+        run: |
+          note=$(jq -nc --arg node "$NODE" --arg image "$IMAGE" --arg relay "$RELAY" --slurpfile meta "$RUNNER_TEMP/meta.json" \
+            --arg config "$CONFIG_URL/" --arg run "$GITHUB_RUN_ID of $GITHUB_REPOSITORY" \
+            '{node: $node, image: $image,
+              config: "\($config), restored from the \($relay) snapshot of \($meta[0].published)",
+              written: "at the relay tip by run \($run)"}')
+          bash checks/.github/node-replies/replies.sh write "$RUNNER_TEMP/ipc/node.socket" "$REPLIES" "$note"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replies-live
+          path: ${{ env.REPLIES }}
+          if-no-files-found: ignore
+      - name: Read the replies with pallas
+        run: cargo test -p pallas-network --features unstable --test node_replies -- --nocapture
+      - name: Show the node's log
+        if: always()
+        run: docker logs node 2>&1 | tail -40 || true
