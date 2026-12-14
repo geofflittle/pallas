@@ -21,7 +21,7 @@ permissions:
   checks: write
 
 concurrency:
-  group: fork-checks-${{ inputs.sha }}
+  group: fork-checks-${{ github.ref_name }}-${{ inputs.sha }}
   cancel-in-progress: true
 
 env:
