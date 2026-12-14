@@ -327,6 +327,104 @@ head_of fork/pallas checks ""
 check schedule-checks-unresolved "$(run bash "$here/schedule.sh")" fail "$t/out" "VERDICT schedule: UNRESOLVED checks of fork/pallas@checks"
 head_of fork/pallas checks "$C"
 
+# mutants.sh
+# The stand in for cargo: "metadata" prints $MFAKE/metadata.json, "mutants --list" prints $MFAKE/list.json, and a mutants run
+# writes the outcomes file named by $MFAKE/<package>@<features>, lines of a mutant name (or baseline) and its summary, tab separated,
+# prints a MISSED line per missed mutant as cargo-mutants does, and exits with the number in that file's .exit, 0 when absent. Every call is logged.
+export MFAKE="$t/mfake"
+mkdir -p "$MFAKE/bin"
+cat > "$MFAKE/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MFAKE/calls"
+case $1 in
+  metadata) cat "$MFAKE/metadata.json"; exit ;;
+  mutants) shift ;;
+  *) exit 1 ;;
+esac
+list=false pkg="" features="" out=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --list) list=true ;;
+    --package) pkg=$2; shift ;;
+    --features) features=$2; shift ;;
+    --output) out=$2; shift ;;
+  esac
+  shift
+done
+if $list; then cat "$MFAKE/list.json"; exit; fi
+spec="$MFAKE/$pkg@$features"
+if [ -f "$spec" ]; then
+  mkdir -p "$out/mutants.out"
+  jq -R 'split("\t") | {scenario: (if .[0] == "baseline" then "Baseline" else {Mutant: {name: .[0]}} end), summary: .[1]}' "$spec" \
+    | jq -s '{outcomes: .}' > "$out/mutants.out/outcomes.json"
+  awk -F'\t' '$2 == "MissedMutant" { print "MISSED " $1 }' "$spec" >&2
+fi
+exit "$(cat "$spec.exit" 2>/dev/null || echo 0)"
+CARGO
+chmod +x "$MFAKE/bin/cargo"
+printf 'jobs:\n  ci-test:\n    steps:\n      - run: cargo build --workspace --all-targets\n      - run: cargo test --workspace\n      - run: cargo test -p pallas-primitives -p other --features unstable\n' > "$t/ci.yml"
+echo '{"packages":[{"name":"pallas-primitives","features":{"default":["json"],"json":["serde_json"],"serde_json":["dep:serde_json"],"unstable":[],"blueprint":[]}}]}' \
+  > "$MFAKE/metadata.json"
+M1='pallas-primitives/src/a.rs:1:14: replace a with ()' M2='pallas-primitives/src/b.rs:1:14: replace b with ()'
+jq -n --arg m1 "$M1" --arg m2 "$M2" '[$m1, $m2] | map({name: ., package: "pallas-primitives", file: (split(":")[0]),
+  span: {start: {line: (split(":")[1] | tonumber)}}})' > "$MFAKE/list.json"
+# Writes the outcomes of the run of pallas-primitives with features $1: the baseline's summary $2, then M1's $3 and M2's $4, each left out when empty.
+outcomes() {
+  { echo "baseline	$2"; [ -z "$3" ] || echo "$M1	$3"; [ -z "$4" ] || echo "$M2	$4"; } > "$MFAKE/pallas-primitives@$1"
+  rm -f "$MFAKE/pallas-primitives@$1.exit"
+}
+mutants() { : > "$MFAKE/calls"; PATH="$MFAKE/bin:$PATH" WORKFLOW="$t/ci.yml" EXCLUDE="$t/exclude" OUT="$t/mutants-out" run bash "$here/mutants.sh" "$repo" "$@"; }
+: > "$t/exclude"
+g checkout -q -b docs "$head"
+echo notes > "$repo/NOTES.md"
+g add -A && g commit -q -m notes
+docs=$(g rev-parse HEAD)
+g checkout -q --detach "$head"
+check mutants-no-rust-change "$(mutants "$docs" "$head")" pass "$t/out" "VERDICT mutants: NO-RUST-CHANGE between $head and $docs"
+echo '[]' > "$MFAKE/list.json.none"
+cp "$MFAKE/list.json" "$MFAKE/list.json.two"
+cp "$MFAKE/list.json.none" "$MFAKE/list.json"
+check mutants-none "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: NONE in the changed lines"
+cp "$MFAKE/list.json.two" "$MFAKE/list.json"
+outcomes "" Success CaughtMutant Unviable
+outcomes unstable Success CaughtMutant CaughtMutant
+check mutants-caught "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=2 unviable=0 runs=2"
+grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --features unstable --output $t/mutants-out/run-2 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
+  && check mutants-feature-call pass pass "$t/out" "CLEAN" || check mutants-feature-call fail pass "$MFAKE/calls" "the run with --features unstable"
+check mutants-left-out "$(mutants "$head" "$base")" pass "$t/out" "LEFT-OUT pallas-primitives features blueprint, which"
+outcomes "" Success MissedMutant MissedMutant
+outcomes unstable Success CaughtMutant MissedMutant
+GITHUB_STEP_SUMMARY="$t/summary"
+export GITHUB_STEP_SUMMARY
+check mutants-missed "$(mutants "$head" "$base")" fail "$t/out" "MISSED pallas-primitives/src/b.rs:1: replace b with ()"
+grep -q "MISSED pallas-primitives/src/a.rs" "$t/out" && check mutants-missed-caught-under-one fail pass "$t/out" "no MISSED line for a.rs" \
+  || check mutants-missed-caught-under-one pass pass "$t/out" "VERDICT mutants: MISSED 1 of 2"
+check mutants-missed-summary "$([ -f "$t/summary" ] && echo pass || echo fail)" pass "$t/summary" "MISSED pallas-primitives/src/b.rs:1: replace b with ()"
+check mutants-timing "$(mutants "$head" "$base")" fail "$t/out" "TIMING mutants:"
+unset GITHUB_STEP_SUMMARY
+echo 'replace b with' > "$t/exclude"
+mutants "$head" "$base" > /dev/null
+grep -q -- "--exclude-re replace b with" "$MFAKE/calls" \
+  && check mutants-exclude-call pass pass "$MFAKE/calls" "--exclude-re" || check mutants-exclude-call fail pass "$MFAKE/calls" "--exclude-re replace b with"
+: > "$t/exclude"
+outcomes "" Success CaughtMutant Timeout
+echo 3 > "$MFAKE/pallas-primitives@.exit"
+check mutants-timeout "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+grep -q "timed out" "$t/out" && check mutants-timeout-named pass pass "$t/out" "timed out" || check mutants-timeout-named fail pass "$t/out" "timed out"
+outcomes "" Failure "" ""
+echo 4 > "$MFAKE/pallas-primitives@.exit"
+check mutants-baseline-fails "$(mutants "$head" "$base")" fail "$t/out" "baseline"
+outcomes "" Success CaughtMutant ""
+check mutants-partial "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+rm "$MFAKE/pallas-primitives@"
+check mutants-no-outcomes "$(mutants "$head" "$base")" fail "$t/out" "no outcomes file"
+outcomes "" Success CaughtMutant CaughtMutant
+echo 1 > "$MFAKE/pallas-primitives@.exit"
+check mutants-usage-exit "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+echo 'not json' > "$MFAKE/list.json"
+check mutants-list-unread "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+unset MFAKE
+
 if [ "$n" -gt 0 ] && [ "$ok" -eq "$n" ]; then
   echo "VERDICT test: PASSED $ok of $n"
 else

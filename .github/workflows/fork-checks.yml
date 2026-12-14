@@ -154,6 +154,45 @@ jobs:
             .github/workflows
       - run: bash checks/.github/fork-checks/test.sh
 
+  # A non blocking job: the Conclude step names it in NON_BLOCKING and the verdict does not wait for it.
+  mutants:
+    name: Mutants of changed lines
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      BASE_SHA: ${{ needs.start.outputs.base }}
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.VERDICT_REPO }}
+          ref: ${{ needs.start.outputs.checks }}
+          path: checks
+          sparse-checkout: |
+            .github/fork-checks
+            .github/workflows
+      - run: bash checks/.github/fork-checks/tree.sh tree "$SHA" "$BASE_SHA"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tree -> ../target
+          shared-key: mutants
+          cache-on-failure: true
+      - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - env:
+          WORKFLOW: checks/.github/workflows/fork-checks.yml
+          OUT: ${{ runner.temp }}/mutants
+        run: bash checks/.github/fork-checks/mutants.sh tree "$SHA" "$BASE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants
+          path: ${{ runner.temp }}/mutants
+
   # The jobs below run the commands of the upstream CI workflow on the judged tree, one job per upstream job id with a "ci-" prefix.
   ci-fmt:
     name: fmt [CI]
@@ -448,6 +487,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           WORKFLOW: checks/.github/workflows/fork-checks.yml
           JOB: verdict
+          NON_BLOCKING: mutants
         run: bash checks/.github/fork-checks/conclude.sh | tee -a "$GITHUB_OUTPUT"
       - name: Post the verdict
         env:

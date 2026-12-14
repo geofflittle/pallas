@@ -1,0 +1,1 @@
+# Patterns of mutant names the mutants job leaves out, one regular expression per line, each passed to cargo-mutants as --exclude-re.
