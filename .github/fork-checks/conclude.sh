@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints the conclusion of a run, success only when every other job of its workflow is a job it needs and every one of them succeeded.
 # Usage: NEEDS='<the needs context as JSON>' WORKFLOW=<the workflow file> JOB=<the concluding job id> bash conclude.sh
+# NON_BLOCKING names the jobs, space separated, that the concluding job may leave out of its needs.
 set -uo pipefail
 results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"${NEEDS:-}" 2>/dev/null) || results=""
 jobs=$(yq -r '.jobs | keys | .[]' "${WORKFLOW:?WORKFLOW}" 2>/dev/null) || jobs=""
@@ -13,7 +14,9 @@ while read -r job result; do
 done <<<"$results"
 for job in $jobs; do
   [ "$job" = "${JOB:?JOB}" ] && continue
-  grep -q "^$job " <<<"$results" || { echo "UNNEEDED $job" >&2; unneeded=$((unneeded + 1)); }
+  grep -q "^$job " <<<"$results" && continue
+  case " ${NON_BLOCKING:-} " in *" $job "*) echo "NON-BLOCKING $job" >&2; continue ;; esac
+  echo "UNNEEDED $job" >&2; unneeded=$((unneeded + 1))
 done
 if [ -n "$jobs" ] && [ "$n" -gt 0 ] && [ "$ok" -eq "$n" ] && [ "$unneeded" -eq 0 ]; then
   echo "VERDICT conclude: SUCCESS $ok of $n" >&2

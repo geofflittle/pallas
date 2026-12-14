@@ -146,6 +146,11 @@ check conclude-skipped "$(NEEDS='{"a":{"result":"success"},"b":{"result":"skippe
 check conclude-empty "$(NEEDS='{}' run bash "$here/conclude.sh")" pass "$t/out" "conclusion=failure"
 check conclude-malformed "$(NEEDS='not json' run bash "$here/conclude.sh")" pass "$t/out" "conclusion=failure"
 check conclude-no-workflow "$(WORKFLOW="$t/absent.yml" NEEDS='{"a":{"result":"success"},"b":{"result":"success"}}' run bash "$here/conclude.sh")" pass "$t/out" "conclusion=failure"
+printf 'jobs:\n  a: {}\n  b: {}\n  c: {}\n  verdict: {}\n' > "$t/workflow-c.yml"
+check conclude-non-blocking "$(WORKFLOW="$t/workflow-c.yml" NON_BLOCKING=c NEEDS='{"a":{"result":"success"},"b":{"result":"success"}}' run bash "$here/conclude.sh")" pass "$t/out" "conclusion=success"
+grep -q 'NON-BLOCKING c' "$t/out" && check conclude-non-blocking-named pass pass "$t/out" "NON-BLOCKING c" || check conclude-non-blocking-named fail pass "$t/out" "NON-BLOCKING c"
+check conclude-non-blocking-needed "$(WORKFLOW="$t/workflow-c.yml" NON_BLOCKING=c NEEDS='{"a":{"result":"success"},"b":{"result":"success"},"c":{"result":"failure"}}' run bash "$here/conclude.sh")" pass "$t/out" "conclusion=failure"
+check conclude-non-blocking-other "$(WORKFLOW="$t/workflow-c.yml" NON_BLOCKING=b NEEDS='{"a":{"result":"success"},"b":{"result":"success"}}' run bash "$here/conclude.sh")" pass "$t/out" "UNNEEDED c"
 unset WORKFLOW JOB
 
 # post.sh
