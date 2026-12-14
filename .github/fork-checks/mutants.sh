@@ -107,9 +107,9 @@ done
 
 [ "$problems" -eq 0 ] || verdict "FAILED $problems problems in $runs runs" 1
 
-# A mutant counts as missed when every run missed it, caught when a run caught it, and unviable otherwise.
+# A mutant counts as caught when a run caught it, missed when no run caught it and a run missed it, and unviable otherwise.
 awk -F'\t' '{ n[$1]++; if ($2 == "MissedMutant") m[$1]++; if ($2 == "CaughtMutant") c[$1]++ }
-  END { for (k in n) print k "\t" (m[k] == n[k] ? "missed" : (c[k] > 0 ? "caught" : "unviable")) }' "$out/outcomes.tsv" > "$out/combined.tsv"
+  END { for (k in n) print k "\t" (c[k] > 0 ? "caught" : (m[k] > 0 ? "missed" : "unviable")) }' "$out/outcomes.tsv" > "$out/combined.tsv"
 missed=$(awk -F'\t' '$2 == "missed"' "$out/combined.tsv" | count)
 caught=$(awk -F'\t' '$2 == "caught"' "$out/combined.tsv" | count)
 unviable=$(awk -F'\t' '$2 == "unviable"' "$out/combined.tsv" | count)
