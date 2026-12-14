@@ -363,8 +363,17 @@ exit "$(cat "$spec.exit" 2>/dev/null || echo 0)"
 CARGO
 chmod +x "$MFAKE/bin/cargo"
 printf 'jobs:\n  ci-test:\n    steps:\n      - run: cargo build --workspace --all-targets\n      - run: cargo test --workspace\n      - run: cargo test -p pallas-primitives -p other --features unstable\n' > "$t/ci.yml"
-echo '{"packages":[{"name":"pallas-primitives","features":{"default":["json"],"json":["serde_json"],"serde_json":["dep:serde_json"],"unstable":[],"blueprint":[]}}]}' \
-  > "$MFAKE/metadata.json"
+# pallas-traverse depends on pallas-primitives, pallas-txbuilder on pallas-traverse, build-user through its build script and dev-user
+# through its tests. dev-chain depends on dev-user alone, and registry-user on a pallas-primitives that is not the workspace's.
+jq -n '{packages: [
+  {name: "pallas-primitives", features: {default: ["json"], json: ["serde_json"], serde_json: ["dep:serde_json"], unstable: [], blueprint: []}, dependencies: []},
+  {name: "pallas-traverse", features: {unstable: []}, dependencies: [{name: "pallas-primitives", kind: null, path: "/w/pallas-primitives"}]},
+  {name: "pallas-txbuilder", features: {}, dependencies: [{name: "pallas-traverse", kind: null, path: "/w/pallas-traverse"}]},
+  {name: "build-user", features: {unstable: []}, dependencies: [{name: "pallas-primitives", kind: "build", path: "/w/pallas-primitives"}]},
+  {name: "dev-user", features: {}, dependencies: [{name: "pallas-primitives", kind: "dev", path: "/w/pallas-primitives"}]},
+  {name: "dev-chain", features: {unstable: []}, dependencies: [{name: "dev-user", kind: null, path: "/w/dev-user"}]},
+  {name: "registry-user", features: {unstable: []}, dependencies: [{name: "pallas-primitives", kind: null, source: "registry+https://github.com/rust-lang/crates.io-index"}]}
+]}' > "$MFAKE/metadata.json"
 M1='pallas-primitives/src/a.rs:1:14: replace a with ()' M2='pallas-primitives/src/b.rs:1:14: replace b with ()'
 jq -n --arg m1 "$M1" --arg m2 "$M2" '[$m1, $m2] | map({name: ., package: "pallas-primitives", file: (split(":")[0]),
   span: {start: {line: (split(":")[1] | tonumber)}}})' > "$MFAKE/list.json"
@@ -389,9 +398,20 @@ cp "$MFAKE/list.json.two" "$MFAKE/list.json"
 outcomes "" Success CaughtMutant Unviable
 outcomes unstable Success CaughtMutant CaughtMutant
 check mutants-caught "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=2 unviable=0 runs=2"
-grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --features unstable --output $t/mutants-out/run-2 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
+grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --features unstable --test-package pallas-primitives,build-user,pallas-traverse --output $t/mutants-out/run-2 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
   && check mutants-feature-call pass pass "$t/out" "CLEAN" || check mutants-feature-call fail pass "$MFAKE/calls" "the run with --features unstable"
+grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --test-package pallas-primitives,build-user,dev-user,pallas-traverse,pallas-txbuilder --output $t/mutants-out/run-1 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
+  && check mutants-tests-call pass pass "$t/out" "CLEAN" || check mutants-tests-call fail pass "$MFAKE/calls" "the run with --test-package of the dependents"
 check mutants-left-out "$(mutants "$head" "$base")" pass "$t/out" "LEFT-OUT pallas-primitives features blueprint, which"
+line="TESTS pallas-primitives: pallas-primitives,build-user,dev-user,pallas-traverse,pallas-txbuilder"
+grep -qxF -- "$line" "$t/out" && check mutants-tests-dependents pass pass "$t/out" "$line" || check mutants-tests-dependents fail pass "$t/out" "$line"
+line="TESTS pallas-primitives: pallas-primitives,build-user,pallas-traverse"
+grep -qxF -- "$line" "$t/out" && check mutants-tests-feature pass pass "$t/out" "$line" || check mutants-tests-feature fail pass "$t/out" "$line"
+check mutants-tests-left-out pass pass "$t/out" "LEFT-OUT tests of dev-user,pallas-txbuilder in run 2, which lack a feature of unstable"
+grep '^TESTS' "$t/out" | grep -q dev-chain && check mutants-tests-dev-chain fail pass "$t/out" "no TESTS line naming dev-chain" \
+  || check mutants-tests-dev-chain pass pass "$t/out" "TESTS pallas-primitives:"
+grep '^TESTS' "$t/out" | grep -q registry-user && check mutants-tests-registry fail pass "$t/out" "no TESTS line naming registry-user" \
+  || check mutants-tests-registry pass pass "$t/out" "TESTS pallas-primitives:"
 outcomes "" Success MissedMutant MissedMutant
 outcomes unstable Success CaughtMutant MissedMutant
 GITHUB_STEP_SUMMARY="$t/summary"

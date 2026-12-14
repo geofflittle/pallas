@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs cargo-mutants over the lines a head changes since its merge base with its base, once per package and feature set the ci-test job tests it with, and lists each mutant every run misses.
+# Runs cargo-mutants over the lines a head changes since its merge base with its base, once per package and feature set the ci-test job tests it with, against the tests of the package and of the workspace packages depending on it, and lists each mutant every run misses.
 # Usage: WORKFLOW=<the workflow holding the ci-test job> bash mutants.sh <repo checked out at the head> <head sha> <base sha>
 # EXCLUDE names the file of mutant name patterns to leave out, one per line, and OUT the directory for the diff, each run's output and its log.
 set -uo pipefail
@@ -57,6 +57,19 @@ feature_sets() {
   done <<<"$steps" | sort -u
 }
 
+# Prints, comma separated, $1 and each workspace package depending on it that has every feature of $2, then on a second line the dependents lacking one.
+test_scope() {
+  jq -r --arg p "$1" --arg f "$2" '
+    [.packages[] | {name, features: (.features | keys), deps: [.dependencies[] | select(.path != null) | {name, kind}]}] as $ps
+    | def reached: . as $r | ($r + [$ps[] | select(any(.deps[]; .kind != "dev" and (.name | IN($r[])))) | .name] | unique)
+        | if . == $r then . else reached end;
+    ([$p] | reached) as $r
+    | [$ps[] | select(.name != $p and any(.deps[]; .name | IN($r[]))) | {name, features}] as $dependents
+    | ($f | split(",") | map(select(. != ""))) as $want
+    | ([$dependents[] | select(.features as $have | all($want[]; IN($have[]))) | .name] | sort) as $tested
+    | ([$p] + $tested | join(",")), (([$dependents[].name] | sort) - $tested | join(","))' <<<"$meta"
+}
+
 problems=0
 problem() { say "PROBLEM $*"; problems=$((problems + 1)); }
 : > "$out/outcomes.tsv"
@@ -73,10 +86,13 @@ for pkg in $(jq -r '[.[].package] | unique | .[]' "$out/list.json"); do
   for features in "${sets[@]}"; do
     runs=$((runs + 1))
     dir="$out/run-$runs" label="run $runs, $pkg with ${features:-default features}"
+    mapfile -t scope < <(test_scope "$pkg" "$features")
     args=(mutants --in-place --in-diff "$out/diff" --package "$pkg")
     [ -z "$features" ] || args+=(--features "$features")
-    args+=(--output "$dir" --no-shuffle --colors=never --annotations=none ${exclude[@]+"${exclude[@]}"})
+    args+=(--test-package "${scope[0]:-}" --output "$dir" --no-shuffle --colors=never --annotations=none ${exclude[@]+"${exclude[@]}"})
     echo "RUN $label, $(count "$out/want") mutants"
+    echo "TESTS $pkg: ${scope[0]:-}"
+    [ -z "${scope[1]:-}" ] || echo "LEFT-OUT tests of ${scope[1]} in run $runs, which lack a feature of $features"
     rm -rf "$dir"
     began=$SECONDS
     (cd "$repo" && cargo "${args[@]}") > "$dir.log" 2>&1
