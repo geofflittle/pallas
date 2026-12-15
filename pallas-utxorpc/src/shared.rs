@@ -142,6 +142,18 @@ macro_rules! impl_cardano_mapper_shared {
             RequireGuard(&'a pallas_primitives::StakeCredential),
         }
 
+        /// The message for a withdrawal and its redeemer.
+        fn withdrawal(
+            (account, coin): &(&[u8], u64),
+            redeemer: Option<u5c::Redeemer>,
+        ) -> u5c::Withdrawal {
+            u5c::Withdrawal {
+                reward_account: account.to_vec().into(),
+                coin: u64_to_bigint(*coin),
+                redeemer,
+            }
+        }
+
         impl<C: $crate::LedgerContext> Mapper<C> {
             pub fn map_multi_era_purpose(
                 &self,
@@ -205,6 +217,22 @@ macro_rules! impl_cardano_mapper_shared {
                     })
             }
 
+            /// The message for an input and its redeemer.
+            fn input(
+                &self,
+                x: &pallas_traverse::MultiEraInput,
+                resolved: &Option<$crate::UtxoMap>,
+                tx: &pallas_traverse::MultiEraTx,
+                redeemer: Option<u5c::Redeemer>,
+            ) -> u5c::TxInput {
+                u5c::TxInput {
+                    tx_hash: x.hash().to_vec().into(),
+                    output_index: x.index() as u32,
+                    as_output: self.decode_resolved_utxo(resolved, x, tx),
+                    redeemer,
+                }
+            }
+
             pub fn map_tx_input(
                 &self,
                 input: &pallas_traverse::MultiEraInput,
@@ -212,14 +240,10 @@ macro_rules! impl_cardano_mapper_shared {
                 order: u32,
                 resolved: &Option<$crate::UtxoMap>,
             ) -> u5c::TxInput {
-                u5c::TxInput {
-                    tx_hash: input.hash().to_vec().into(),
-                    output_index: input.index() as u32,
-                    as_output: self.decode_resolved_utxo(resolved, input, tx),
-                    redeemer: tx
-                        .find_spend_redeemer(order)
-                        .map(|x| self.map_tx_redeemer(&x, tx)),
-                }
+                let redeemer = tx
+                    .find_spend_redeemer(order)
+                    .map(|x| self.map_tx_redeemer(&x, tx));
+                self.input(input, resolved, tx, redeemer)
             }
 
             pub fn map_tx_reference_input(
@@ -228,12 +252,7 @@ macro_rules! impl_cardano_mapper_shared {
                 resolved: &Option<$crate::UtxoMap>,
                 tx: &pallas_traverse::MultiEraTx,
             ) -> u5c::TxInput {
-                u5c::TxInput {
-                    tx_hash: input.hash().to_vec().into(),
-                    output_index: input.index() as u32,
-                    as_output: self.decode_resolved_utxo(resolved, input, tx),
-                    redeemer: None,
-                }
+                self.input(input, resolved, tx, None)
             }
 
             pub fn map_tx_collateral(
@@ -242,12 +261,7 @@ macro_rules! impl_cardano_mapper_shared {
                 resolved: &Option<$crate::UtxoMap>,
                 tx: &pallas_traverse::MultiEraTx,
             ) -> u5c::TxInput {
-                u5c::TxInput {
-                    tx_hash: input.hash().to_vec().into(),
-                    output_index: input.index() as u32,
-                    as_output: self.decode_resolved_utxo(resolved, input, tx),
-                    redeemer: None,
-                }
+                self.input(input, resolved, tx, None)
             }
 
             pub fn map_native_script(
@@ -410,13 +424,10 @@ macro_rules! impl_cardano_mapper_shared {
                 tx: &pallas_traverse::MultiEraTx,
                 order: u32,
             ) -> u5c::Withdrawal {
-                u5c::Withdrawal {
-                    reward_account: Vec::from(x.0).into(),
-                    coin: u64_to_bigint(x.1),
-                    redeemer: tx
-                        .find_withdrawal_redeemer(order)
-                        .map(|x| self.map_tx_redeemer(&x, tx)),
-                }
+                let redeemer = tx
+                    .find_withdrawal_redeemer(order)
+                    .map(|x| self.map_tx_redeemer(&x, tx));
+                withdrawal(x, redeemer)
             }
 
             pub fn map_vkey_witness(
@@ -724,7 +735,9 @@ macro_rules! impl_cardano_mapper_shared {
                 pallas_codec::tree::fold_tree(x, |x, children: Vec<u5c::Metadatum>| {
                     let inner = match x {
                         babbage::Metadatum::Int(x) => {
-                            u5c::metadatum::Metadatum::Int(i128::from(x.0) as i64)
+                            return u5c::Metadatum {
+                                metadatum: map_metadatum_int(x.0.into()),
+                            };
                         }
                         babbage::Metadatum::Bytes(x) => {
                             u5c::metadatum::Metadatum::Bytes(Vec::<u8>::from(x.clone()).into())
@@ -834,16 +847,19 @@ macro_rules! impl_cardano_mapper_shared {
                 inputs.chain(collateral).chain(reference_inputs).collect()
             }
 
+            #[allow(clippy::needless_update)]
             pub fn map_block(&self, block: &pallas_traverse::MultiEraBlock) -> u5c::Block {
                 let mapped = u5c::Block {
                     header: u5c::BlockHeader {
                         slot: block.slot(),
                         hash: block.hash().to_vec().into(),
                         height: block.number(),
+                        ..Default::default()
                     }
                     .into(),
                     body: u5c::BlockBody {
                         tx: block.txs().iter().map(|x| self.map_tx(x)).collect(),
+                        ..Default::default()
                     }
                     .into(),
                     // The spec declares `Block.timestamp` as milliseconds;
@@ -958,7 +974,7 @@ macro_rules! impl_cardano_mapper_shared {
                         .expect("a mapped block has a body")
                         .tx
                         .iter()
-                        .map(|tx| tx.hash.to_vec())
+                        .map(|tx| common(tx).hash.to_vec())
                         .collect();
 
                     assert_eq!(mapped, expected, "dijkstra{n}.block");
@@ -1077,7 +1093,7 @@ macro_rules! impl_cardano_mapper_shared {
                 let cbor = fixture(name);
                 let tx = MultiEraTx::decode_for_era(Era::Dijkstra, &cbor)
                     .expect("the fixture decodes");
-                Mapper::new(NoLedger).map_tx(&tx).proposals.clone()
+                common(&Mapper::new(NoLedger).map_tx(&tx)).proposals.clone()
             }
 
             #[test]
@@ -1251,20 +1267,19 @@ macro_rules! impl_cardano_mapper_shared {
         // ---- certificates ----------------------------------------------------
 
         impl<C: $crate::LedgerContext> Mapper<C> {
-            /// Close a mapped certificate over the redeemer the transaction
-            /// pairs with the certificate at this position.
+            /// The message for a certificate and its redeemer, absent for an era with no certificates.
             fn certificate(
                 &self,
-                inner: Option<u5c::certificate::Certificate>,
-                tx: &pallas_traverse::MultiEraTx,
-                order: u32,
-            ) -> u5c::Certificate {
-                u5c::Certificate {
-                    certificate: inner,
-                    redeemer: tx
-                        .find_certificate_redeemer(order)
-                        .map(|r| self.map_tx_redeemer(&r, tx)),
-                }
+                x: &pallas_traverse::MultiEraCert,
+                redeemer: Option<u5c::Redeemer>,
+            ) -> Option<u5c::Certificate> {
+                let certificate = self.map_cert_kind(&x.kind()?);
+                #[cfg(feature = "unstable")]
+                let certificate = with_pool_bls_key(certificate, x.bls_key());
+                Some(u5c::Certificate {
+                    certificate,
+                    redeemer,
+                })
             }
 
             pub fn map_drep(&self, x: &pallas_primitives::conway::DRep) -> u5c::DRep {
@@ -1286,6 +1301,7 @@ macro_rules! impl_cardano_mapper_shared {
             /// Map what a certificate of any era certifies, read through the
             /// era neutral certificate view. Returns None for a kind the u5c
             /// schema names no message for.
+            #[allow(clippy::needless_update)]
             pub fn map_cert_kind(
                 &self,
                 x: &pallas_traverse::MultiEraCertKind,
@@ -1324,6 +1340,7 @@ macro_rules! impl_cardano_mapper_shared {
                                 .collect(),
                             relays: pool.relays.iter().map(|x| self.map_relay(x)).collect(),
                             pool_metadata: pool.pool_metadata.map(map_pool_metadata),
+                            ..Default::default()
                         })
                     }
                     MultiEraCertKind::PoolRetirement(pool, epoch) => {
@@ -1471,10 +1488,10 @@ macro_rules! impl_cardano_mapper_shared {
                 tx: &pallas_traverse::MultiEraTx,
                 order: u32,
             ) -> Option<u5c::Certificate> {
-                let inner = self.map_cert_kind(&x.kind()?);
-                #[cfg(feature = "unstable")]
-                let inner = with_pool_bls_key(inner, x.bls_key());
-                Some(self.certificate(inner, tx, order))
+                let redeemer = tx
+                    .find_certificate_redeemer(order)
+                    .map(|x| self.map_tx_redeemer(&x, tx));
+                self.certificate(x, redeemer)
             }
         }
 
@@ -1641,6 +1658,7 @@ macro_rules! impl_cardano_mapper_shared {
             }
 
             #[test]
+            #[allow(clippy::needless_update)]
             fn every_conway_certificate_maps_to_the_u5c_message_naming_it() {
                 let cases: Vec<(conway::Certificate, u5c::certificate::Certificate)> = vec![
                     (
@@ -1696,6 +1714,7 @@ macro_rules! impl_cardano_mapper_shared {
                                     url: METADATA_URL.to_string(),
                                     hash: METADATA_HASH.to_vec().into(),
                                 }),
+                                ..Default::default()
                             },
                         ),
                     ),
@@ -1844,6 +1863,7 @@ macro_rules! impl_cardano_mapper_shared {
             }
 
             #[test]
+            #[allow(clippy::needless_update)]
             fn every_alonzo_certificate_maps_to_the_u5c_message_naming_it() {
                 let cases: Vec<(alonzo::Certificate, u5c::certificate::Certificate)> = vec![
                     (
@@ -1899,6 +1919,7 @@ macro_rules! impl_cardano_mapper_shared {
                                     url: METADATA_URL.to_string(),
                                     hash: METADATA_HASH.to_vec().into(),
                                 }),
+                                ..Default::default()
                             },
                         ),
                     ),
@@ -2002,6 +2023,7 @@ macro_rules! impl_cardano_mapper_shared {
             }
 
             #[test]
+            #[allow(clippy::needless_update)]
             fn a_pool_registration_read_from_a_block_maps_every_parameter() {
                 let cbor = babbage10_block();
                 let decoded = MultiEraBlock::decode(&cbor).expect("the fixture decodes");
@@ -2036,14 +2058,14 @@ macro_rules! impl_cardano_mapper_shared {
                                 )),
                             }),
                             cost: bigint(340_000_000),
-                            // The fixture's margin is 9223372036854775809 over
-                            // 10000000000000000000 and the schema's two fields
-                            // are 32 bits wide, so both arrive cut to their low
-                            // 32 bits.
-                            margin: Some(u5c::RationalNumber {
-                                numerator: 1,
-                                denominator: 2_313_682_944,
-                            }),
+                            // The fixture's margin is wider than the schema's 32 bit
+                            // fields, and each schema converts it by its own rule.
+                            margin: Some(rational_number_to_u5c(
+                                pallas_primitives::RationalNumber {
+                                    numerator: 9_223_372_036_854_775_809,
+                                    denominator: 10_000_000_000_000_000_000,
+                                }
+                            )),
                             reward_account: hex::decode(
                                 "e0b04dff59ee3b964a7d9f4fda04d98ef43de3abc832112cc37a35d138"
                             )
@@ -2085,6 +2107,7 @@ macro_rules! impl_cardano_mapper_shared {
                                 .unwrap()
                                 .into(),
                             }),
+                            ..Default::default()
                         }
                     ))
                 );
