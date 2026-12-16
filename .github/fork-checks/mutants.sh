@@ -123,9 +123,9 @@ done
 
 [ "$problems" -eq 0 ] || verdict "FAILED $problems problems in $runs runs" 1
 
-# A mutant counts as caught when a run caught it, missed when no run caught it and a run missed it, and unviable otherwise.
-awk -F'\t' '{ n[$1]++; if ($2 == "MissedMutant") m[$1]++; if ($2 == "CaughtMutant") c[$1]++ }
-  END { for (k in n) print k "\t" (c[k] > 0 ? "caught" : (m[k] > 0 ? "missed" : "unviable")) }' "$out/outcomes.tsv" > "$out/combined.tsv"
+# Caught when a run caught it, unviable when no run caught it and a run found it unviable, missed when every run missed it: a build can leave the mutant's code out, so its miss says nothing.
+awk -F'\t' '{ n[$1]++; if ($2 == "CaughtMutant") c[$1]++; if ($2 == "Unviable") u[$1]++ }
+  END { for (k in n) print k "\t" (c[k] > 0 ? "caught" : (u[k] > 0 ? "unviable" : "missed")) }' "$out/outcomes.tsv" > "$out/combined.tsv"
 missed=$(awk -F'\t' '$2 == "missed"' "$out/combined.tsv" | count)
 caught=$(awk -F'\t' '$2 == "caught"' "$out/combined.tsv" | count)
 unviable=$(awk -F'\t' '$2 == "unviable"' "$out/combined.tsv" | count)

@@ -422,9 +422,11 @@ grep -q "MISSED pallas-primitives/src/a.rs" "$t/out" && check mutants-missed-cau
 check mutants-missed-summary "$([ -f "$t/summary" ] && echo pass || echo fail)" pass "$t/summary" "MISSED pallas-primitives/src/b.rs:1: replace b with ()"
 check mutants-timing "$(mutants "$head" "$base")" fail "$t/out" "TIMING mutants:"
 unset GITHUB_STEP_SUMMARY
-outcomes "" Success Unviable CaughtMutant
-outcomes unstable Success MissedMutant CaughtMutant
-check mutants-missed-unviable-under-one "$(mutants "$head" "$base")" fail "$t/out" "MISSED pallas-primitives/src/a.rs:1: replace a with ()"
+outcomes "" Success MissedMutant CaughtMutant
+outcomes unstable Success Unviable CaughtMutant
+check mutants-missed-unviable-under-one "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=1 unviable=1 runs=2"
+grep -q "MISSED pallas-primitives/src/a.rs" "$t/out" && check mutants-unviable-not-listed fail pass "$t/out" "no MISSED line for a.rs" \
+  || check mutants-unviable-not-listed pass pass "$t/out" "unviable=1"
 echo 'replace b with' > "$t/exclude"
 mutants "$head" "$base" > /dev/null
 grep -q -- "--exclude-re replace b with" "$MFAKE/calls" \
