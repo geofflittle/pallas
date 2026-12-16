@@ -329,7 +329,7 @@ head_of fork/pallas checks "$C"
 
 # mutants.sh
 # The stand in for cargo: "metadata" prints $MFAKE/metadata.json, "mutants --list" prints $MFAKE/list.json, and a mutants run
-# writes the outcomes file named by $MFAKE/<package>@<features>, lines of a mutant name (or baseline) and its summary, tab separated,
+# writes the outcomes file named by $MFAKE/<package>@<features>, lines of a mutant name (or baseline) and its summary (with optional :Test or :Build phase), tab separated,
 # prints a MISSED line per missed mutant as cargo-mutants does, and exits with the number in that file's .exit, 0 when absent. Every call is logged.
 export MFAKE="$t/mfake"
 mkdir -p "$MFAKE/bin"
@@ -355,7 +355,10 @@ if $list; then cat "$MFAKE/list.json"; exit; fi
 spec="$MFAKE/$pkg@$features"
 if [ -f "$spec" ]; then
   mkdir -p "$out/mutants.out"
-  jq -R 'split("\t") | {scenario: (if .[0] == "baseline" then "Baseline" else {Mutant: {name: .[0]}} end), summary: .[1]}' "$spec" \
+  jq -R 'split("\t") | (.[1] | split(":")) as $s
+    | {scenario: (if .[0] == "baseline" then "Baseline" else {Mutant: {name: .[0]}} end), summary: $s[0],
+       phase_results: (if $s[1] == "Test" then [{phase: "Build", process_status: "Success"}, {phase: "Test", process_status: $s[0]}]
+         elif $s[1] == "Build" then [{phase: "Build", process_status: $s[0]}] else [] end)}' "$spec" \
     | jq -s '{outcomes: .}' > "$out/mutants.out/outcomes.json"
   awk -F'\t' '$2 == "MissedMutant" { print "MISSED " $1 }' "$spec" >&2
 fi
@@ -398,9 +401,9 @@ cp "$MFAKE/list.json.two" "$MFAKE/list.json"
 outcomes "" Success CaughtMutant Unviable
 outcomes unstable Success CaughtMutant CaughtMutant
 check mutants-caught "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=2 unviable=0 runs=2"
-grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --features unstable --test-package pallas-primitives,build-user,pallas-traverse --output $t/mutants-out/run-2 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
+grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --features unstable --test-package pallas-primitives,build-user,pallas-traverse --timeout 120 --output $t/mutants-out/run-2 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
   && check mutants-feature-call pass pass "$t/out" "CLEAN" || check mutants-feature-call fail pass "$MFAKE/calls" "the run with --features unstable"
-grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --test-package pallas-primitives,build-user,dev-user,pallas-traverse,pallas-txbuilder --output $t/mutants-out/run-1 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
+grep -qx -- "mutants --in-place --in-diff $t/mutants-out/diff --package pallas-primitives --test-package pallas-primitives,build-user,dev-user,pallas-traverse,pallas-txbuilder --timeout 120 --output $t/mutants-out/run-1 --no-shuffle --colors=never --annotations=none" "$MFAKE/calls" \
   && check mutants-tests-call pass pass "$t/out" "CLEAN" || check mutants-tests-call fail pass "$MFAKE/calls" "the run with --test-package of the dependents"
 check mutants-left-out "$(mutants "$head" "$base")" pass "$t/out" "LEFT-OUT pallas-primitives features blueprint, which"
 line="TESTS pallas-primitives: pallas-primitives,build-user,dev-user,pallas-traverse,pallas-txbuilder"
@@ -432,10 +435,39 @@ mutants "$head" "$base" > /dev/null
 grep -q -- "--exclude-re replace b with" "$MFAKE/calls" \
   && check mutants-exclude-call pass pass "$MFAKE/calls" "--exclude-re" || check mutants-exclude-call fail pass "$MFAKE/calls" "--exclude-re replace b with"
 : > "$t/exclude"
+outcomes "" Success CaughtMutant MissedMutant
+outcomes unstable Success CaughtMutant Timeout:Test
+echo 3 > "$MFAKE/pallas-primitives@unstable.exit"
+check mutants-test-timeout-caught "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=2 unviable=0 runs=2"
+grep -qxF -- "TIMEOUT $M2 in run 2, pallas-primitives with unstable, counted caught" "$t/out" \
+  && check mutants-test-timeout-named pass pass "$t/out" "counted caught" || check mutants-test-timeout-named fail pass "$t/out" "TIMEOUT $M2"
+grep -q "MISSED pallas-primitives/src/b.rs" "$t/out" && check mutants-test-timeout-not-missed fail pass "$t/out" "no MISSED line for b.rs" \
+  || check mutants-test-timeout-not-missed pass pass "$t/out" "caught=2"
+outcomes "" Success CaughtMutant Unviable
+outcomes unstable Success CaughtMutant Timeout:Test
+echo 3 > "$MFAKE/pallas-primitives@unstable.exit"
+check mutants-test-timeout-over-unviable "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=2 caught=2 unviable=0 runs=2"
+outcomes "" Success MissedMutant MissedMutant
+outcomes unstable Success MissedMutant Timeout:Test
+echo 3 > "$MFAKE/pallas-primitives@unstable.exit"
+check mutants-test-timeout-with-missed "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: MISSED 1 of 2, caught=1 unviable=0 runs=2"
+grep -q "MISSED pallas-primitives/src/b.rs" "$t/out" && check mutants-test-timeout-with-missed-only-other fail pass "$t/out" "no MISSED line for b.rs" \
+  || check mutants-test-timeout-with-missed-only-other pass pass "$t/out" "MISSED pallas-primitives/src/a.rs:1: replace a with ()"
+outcomes "" Success CaughtMutant Timeout:Build
+echo 3 > "$MFAKE/pallas-primitives@.exit"
+outcomes unstable Success CaughtMutant CaughtMutant
+check mutants-build-timeout "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+grep -q "timed out" "$t/out" && check mutants-build-timeout-named pass pass "$t/out" "timed out" || check mutants-build-timeout-named fail pass "$t/out" "timed out"
 outcomes "" Success CaughtMutant Timeout
 echo 3 > "$MFAKE/pallas-primitives@.exit"
-check mutants-timeout "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
-grep -q "timed out" "$t/out" && check mutants-timeout-named pass pass "$t/out" "timed out" || check mutants-timeout-named fail pass "$t/out" "timed out"
+check mutants-timeout-no-phases "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+outcomes "" Success CaughtMutant CaughtMutant
+echo 3 > "$MFAKE/pallas-primitives@.exit"
+check mutants-exit-3-no-timeout "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+outcomes "" Timeout:Test "" ""
+echo 4 > "$MFAKE/pallas-primitives@.exit"
+check mutants-baseline-timeout "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+grep -q "baseline Timeout" "$t/out" && check mutants-baseline-timeout-named pass pass "$t/out" "baseline Timeout" || check mutants-baseline-timeout-named fail pass "$t/out" "baseline Timeout"
 outcomes "" Failure "" ""
 echo 4 > "$MFAKE/pallas-primitives@.exit"
 check mutants-baseline-fails "$(mutants "$head" "$base")" fail "$t/out" "baseline"

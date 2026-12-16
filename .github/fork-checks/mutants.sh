@@ -73,6 +73,7 @@ test_scope() {
 problems=0
 problem() { say "PROBLEM $*"; problems=$((problems + 1)); }
 : > "$out/outcomes.tsv"
+test_timeout='def test_timeout: (.scenario | type == "object" and (.Mutant | type == "object" and (.name | type == "string"))) and .summary == "Timeout" and (.phase_results | type == "array" and length > 0 and all(.[0:-1][]; type == "object" and .process_status == "Success") and (.[-1] | type == "object" and .phase == "Test" and .process_status == "Timeout"));'
 for pkg in $(jq -r '[.[].package] | unique | .[]' "$out/list.json"); do
   mapfile -t sets < <(feature_sets "$pkg")
   [ "${#sets[@]}" -gt 0 ] || { problem "$pkg has mutants and no cargo test step of ci-test tests it"; continue; }
@@ -89,7 +90,7 @@ for pkg in $(jq -r '[.[].package] | unique | .[]' "$out/list.json"); do
     mapfile -t scope < <(test_scope "$pkg" "$features")
     args=(mutants --in-place --in-diff "$out/diff" --package "$pkg")
     [ -z "$features" ] || args+=(--features "$features")
-    args+=(--test-package "${scope[0]:-}" --output "$dir" --no-shuffle --colors=never --annotations=none ${exclude[@]+"${exclude[@]}"})
+    args+=(--test-package "${scope[0]:-}" --timeout 120 --output "$dir" --no-shuffle --colors=never --annotations=none ${exclude[@]+"${exclude[@]}"})
     echo "RUN $label, $(count "$out/want") mutants"
     echo "TESTS $pkg: ${scope[0]:-}"
     [ -z "${scope[1]:-}" ] || echo "LEFT-OUT tests of ${scope[1]} in run $runs, which lack a feature of $features"
@@ -102,19 +103,24 @@ for pkg in $(jq -r '[.[].package] | unique | .[]' "$out/list.json"); do
     if ! jq -e '.outcomes | type == "array"' "$file" > /dev/null 2>&1; then
       tail -n 40 "$dir.log"; problem "$label wrote no outcomes file, exit $status"; continue
     fi
+    baseline=$(jq -r '[.outcomes[] | select(.scenario == "Baseline") | .summary] | first // "absent"' "$file")
+    mapfile -t test_timed < <(jq -r "$test_timeout .outcomes[] | select(test_timeout) | .scenario.Mutant.name" "$file")
+    other_timed=$(jq "$test_timeout [.outcomes[] | select(.summary == \"Timeout\" and (test_timeout | not))] | length" "$file")
+    odd=$(jq "$test_timeout [.outcomes[] | select(.scenario != \"Baseline\") | select(((.summary | IN(\"CaughtMutant\", \"MissedMutant\", \"Unviable\")) or test_timeout) | not)] | length" "$file")
     case $status in
       0 | 2) ;;
-      3) problem "$label: a build or test timed out, exit 3" ;;
-      4) problem "$label: the baseline build or tests failed, exit 4" ;;
-      *) problem "$label: cargo-mutants exited $status" ;;
+      3) [ "$other_timed" -eq 0 ] && [ "${#test_timed[@]}" -gt 0 ] || { tail -n 40 "$dir.log"; problem "$label: a build or test timed out, exit 3"; } ;;
+      4) tail -n 40 "$dir.log"; problem "$label: the baseline build or tests failed, exit 4" ;;
+      *) tail -n 40 "$dir.log"; problem "$label: cargo-mutants exited $status" ;;
     esac
-    [ "$status" -eq 0 ] || [ "$status" -eq 2 ] || tail -n 40 "$dir.log"
-    baseline=$(jq -r '[.outcomes[] | select(.scenario == "Baseline") | .summary] | first // "absent"' "$file")
     [ "$baseline" = Success ] || problem "$label: baseline $baseline"
-    timed=$(jq '[.outcomes[] | select(.summary == "Timeout")] | length' "$file")
-    [ "$timed" -eq 0 ] || problem "$label: $timed scenarios timed out"
-    odd=$(jq '[.outcomes[] | select(.scenario != "Baseline") | select(.summary | IN("CaughtMutant", "MissedMutant", "Unviable") | not)] | length' "$file")
-    [ "$odd" -eq 0 ] || problem "$label: $odd mutants neither caught, missed nor unviable"
+    [ "$other_timed" -eq 0 ] || problem "$label: $other_timed scenarios timed out"
+    [ "$odd" -eq 0 ] || problem "$label: $odd mutants neither caught, missed, unviable nor a test timeout"
+    if [ "${#test_timed[@]}" -gt 0 ]; then
+      for name in "${test_timed[@]}"; do
+        echo "TIMEOUT $name in $label, counted caught"
+      done
+    fi
     jq -r '.outcomes[] | select(.scenario != "Baseline") | .scenario.Mutant.name' "$file" | sort > "$out/got"
     cmp -s "$out/want" "$out/got" || problem "$label tested $(count "$out/got") of the $(count "$out/want") listed mutants"
     jq -r '.outcomes[] | select(.scenario != "Baseline") | [.scenario.Mutant.name, .summary] | @tsv' "$file" >> "$out/outcomes.tsv"
@@ -123,8 +129,8 @@ done
 
 [ "$problems" -eq 0 ] || verdict "FAILED $problems problems in $runs runs" 1
 
-# Caught when a run caught it, unviable when no run caught it and a run found it unviable, missed when every run missed it: a build can leave the mutant's code out, so its miss says nothing.
-awk -F'\t' '{ n[$1]++; if ($2 == "CaughtMutant") c[$1]++; if ($2 == "Unviable") u[$1]++ }
+# Caught when a run caught it or timed out in its test phase, unviable when no run caught it and a run found it unviable, missed when every run missed it: a build can leave the mutant's code out, so its miss says nothing.
+awk -F'\t' '{ n[$1]++; if ($2 == "CaughtMutant" || $2 == "Timeout") c[$1]++; if ($2 == "Unviable") u[$1]++ }
   END { for (k in n) print k "\t" (c[k] > 0 ? "caught" : (u[k] > 0 ? "unviable" : "missed")) }' "$out/outcomes.tsv" > "$out/combined.tsv"
 missed=$(awk -F'\t' '$2 == "missed"' "$out/combined.tsv" | count)
 caught=$(awk -F'\t' '$2 == "caught"' "$out/combined.tsv" | count)
