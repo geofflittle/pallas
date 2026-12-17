@@ -282,17 +282,19 @@ pub(crate) mod tests {
             .and_then(|s| s.split("</h1>").next())
             .unwrap();
         assert!(!h1.to_lowercase().contains("build"), "{h1}");
-        assert!(h1.contains("Dijkstra blocks"), "{h1}");
-        assert!(h1.contains("Leios endorser blocks"), "{h1}");
+        assert!(h1.contains("Dijkstra"), "{h1}");
+        assert!(h1.contains("12/10"), "{h1}");
 
         let expected = [
-            "New since 12/10",
+            "Merged for Dijkstra",
+            "In review",
+            "Also new in pallas, outside Dijkstra",
             "Scoreboard",
             "Live node queries",
             "Leios endorser blocks",
             "Live feed",
             "Merged since 12/10",
-            "In review",
+            "In review details",
             "Generated Dijkstra values",
             "Run it yourself",
         ];
@@ -311,6 +313,18 @@ pub(crate) mod tests {
         assert!(
             page.contains("id=\"review-cards\""),
             "missing review cards container"
+        );
+        assert!(
+            page.contains("id=\"outside-dijkstra-prs\""),
+            "missing outside Dijkstra PR list container"
+        );
+        assert!(
+            rule(page, ".card-grid").contains("repeat(3, minmax(0, 1fr))"),
+            "desktop card grid fits three cards to a row"
+        );
+        assert!(
+            page.contains("@media (prefers-color-scheme: dark)"),
+            "page supports dark color scheme"
         );
         let narrow = page
             .split("@media (max-width: 640px) {")
@@ -340,17 +354,46 @@ pub(crate) mod tests {
             .nth(1)
             .and_then(|s| s.split("</p>").next())
             .unwrap();
+        let milestone_text = strip_tags(milestone);
+        assert!(short_sentence(&milestone_text), "{milestone_text}");
+        assert!(milestone_text.contains("dijkstra"), "{milestone_text}");
+        assert!(milestone_text.contains("unstable"), "{milestone_text}");
+        assert!(milestone_text.contains("release"), "{milestone_text}");
         assert!(
-            !milestone.to_lowercase().contains("our"),
-            "source line must not claim whole branch is our work: {milestone}"
+            !milestone_text.to_lowercase().contains("our"),
+            "source line must not claim whole branch is our work: {milestone_text}"
         );
+        let status_fn = page
+            .split("function status()")
+            .nth(1)
+            .and_then(|s| s.split("function renderNode").next())
+            .unwrap();
+        assert!(
+            !status_fn.contains("merged_revision"),
+            "status line must stop repeating the commit: {status_fn}"
+        );
+        let in_review_details = page
+            .split("<section id=\"in-review-details\">")
+            .nth(1)
+            .and_then(|s| s.split("</section>").next())
+            .expect("in-review-details section exists lower on page");
+        for detail_id in [
+            "id=\"in-review-v1\"",
+            "id=\"txbuilder\"",
+            "id=\"in-review-v1alpha-v1beta\"",
+        ] {
+            assert!(
+                in_review_details.contains(detail_id),
+                "missing {detail_id} in #in-review-details"
+            );
+        }
         assert!(!page.contains("before_matched"));
         assert!(!page.contains("before_order"));
         assert!(page.contains("Phase 1 validation returns "));
         assert!(page.contains("dp.type_name"));
         assert!(page.contains("ro.before_status"));
         assert!(page.contains("ro.sorted_set_note"));
-        assert!(page.contains("id=\"in-review-v1alpha-v1beta\""));
+        assert!(page.contains("v.startup.mempool_roundtrip"));
         assert!(page.contains("v.startup.utxorpc_before_v1"));
     }
 

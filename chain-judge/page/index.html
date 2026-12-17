@@ -3,36 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upstream pallas reads Dijkstra blocks, queries a Dijkstra node and fetches Leios endorser blocks</title>
+<title>Dijkstra support in txpipe/pallas since 12/10</title>
 <style>
-  :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
+  :root {
+    color-scheme: light dark;
+    --ink: #1d232b;
+    --muted: #5d6875;
+    --line: #d9dee4;
+    --row-line: #edf0f3;
+    --pass: #17663a;
+    --fail: #a3201d;
+    --wait: #8a5a00;
+    --bg: #fbfbfa;
+    --surface: #ffffff;
+    --surface-subtle: #f6f7f9;
+    --code-bg: #eef0f2;
+    --link: #1f5fa8;
+    --num-bg: #e8eef5;
+    --review-border: #e4cf9b;
+    --review-bg: #fffdf7;
+    --review-num-bg: #fbf1dc;
+    --badge-merged-bg: #e5f3ea;
+    --badge-open-bg: #fbf1dc;
+    --hover-bg: #eef2f7;
+    --open-bg: #e3ecf7;
+    --diff-border: #e2b4b2;
+    --diff-bg: #fdf6f6;
+    --mark-bg: #f4c2bd;
+    --recorded-diff-bg: #eef6ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e6edf3;
+      --muted: #9aa6b2;
+      --line: #30363d;
+      --row-line: #21262d;
+      --pass: #3fb950;
+      --fail: #f85149;
+      --wait: #e3b341;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-subtle: #1c222b;
+      --code-bg: #21262d;
+      --link: #58a6ff;
+      --num-bg: #243040;
+      --review-border: #6e5322;
+      --review-bg: #1c1912;
+      --review-num-bg: #3b2d12;
+      --badge-merged-bg: #13301f;
+      --badge-open-bg: #382a10;
+      --hover-bg: #1f2733;
+      --open-bg: #223044;
+      --diff-border: #6e2d2b;
+      --diff-bg: #241617;
+      --mark-bg: #5c2624;
+      --recorded-diff-bg: #14281b;
+    }
+  }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
-  main { max-width: 1180px; margin: 0 auto; padding: 14px 24px 48px; }
-  h1 { font-size: 22px; line-height: 1.2; margin: 0 0 3px; }
-  h2 { font-size: 18px; margin: 28px 0 8px; }
-  #new-since h2 { margin: 10px 0 6px; }
+  main { max-width: 1400px; margin: 0 auto; padding: 10px 20px 48px; }
+  h1 { font-size: 22px; line-height: 1.2; margin: 0 0 2px; }
+  h2 { font-size: 18px; margin: 24px 0 8px; }
+  #new-since h2, #in-review h2, #outside-dijkstra h2 { margin: 10px 0 5px; }
+  #scoreboard-section { margin-top: 44px; }
   h3 { font-size: 16px; margin: 20px 0 6px; }
-  p { margin: 5px 0; }
-  .milestone { font-size: 15px; max-width: 960px; margin: 3px 0; }
-  .status { color: var(--muted); font-size: 14px; margin-top: 3px; }
+  p { margin: 4px 0; }
+  .milestone { font-size: 15px; margin: 2px 0; }
+  .status { color: var(--muted); font-size: 14px; margin: 2px 0 4px; }
   .status b { color: var(--ink); }
   .error { color: var(--fail); }
   .muted { color: var(--muted); }
-  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .cap-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
-  .cap-card.review { border-color: #e4cf9b; background: #fffdf7; }
-  .cap-title { display: flex; align-items: baseline; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.25; }
-  .cap-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #e8eef5; color: var(--ink); font-size: 12px; font-weight: 700; flex-shrink: 0; }
-  .cap-card.review .cap-num { background: #fbf1dc; color: var(--wait); }
-  .cap-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .cap-side { background: #f6f7f9; border-radius: 6px; padding: 4px 8px; min-width: 0; }
+  .card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .cap-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--surface); display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+  .cap-card.review { border-color: var(--review-border); background: var(--review-bg); }
+  .cap-title { display: flex; align-items: baseline; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.22; }
+  .cap-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--num-bg); color: var(--ink); font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .cap-card.review .cap-num { background: var(--review-num-bg); color: var(--wait); }
+  .cap-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .cap-side { background: var(--surface-subtle); border-radius: 6px; padding: 4px 8px; min-width: 0; }
   .cap-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); font-weight: 600; }
-  .cap-val { font-size: 17px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 1px; overflow-wrap: anywhere; }
+  .cap-val { font-size: 17px; font-weight: 700; line-height: 1.18; font-variant-numeric: tabular-nums; margin-top: 1px; overflow-wrap: anywhere; }
   .cap-note { font-size: 12px; color: var(--muted); line-height: 1.2; margin-top: 1px; overflow-wrap: anywhere; }
   .cap-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
   .cap-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .outside-list { list-style: none; padding: 0; margin: 3px 0 0; display: flex; flex-direction: column; gap: 2px; }
+  .outside-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; font-size: 14px; line-height: 1.26; padding: 2px 0; border-bottom: 1px solid var(--row-line); }
+  .outside-list li:last-child { border-bottom: 0; }
+  .outside-author { font-size: 12px; color: var(--muted); }
+  .outside-summary { flex: 1 1 320px; }
   .pr-compact { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
-  .pr-compact li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid #edf0f3; }
+  .pr-compact li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--row-line); }
   .pr-compact .pr-title { flex: 1 1 320px; }
   .pr-compact .pr-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .pr-roles { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); font-size: 14px; }
@@ -49,47 +109,50 @@
   .fail { color: var(--fail); }
   .wait { color: var(--wait); }
   .note { color: var(--muted); font-size: 14px; }
-  pre { background: #eef0f2; padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
-  a { color: #1f5fa8; }
+  pre { background: var(--code-bg); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+  a { color: var(--link); }
   .title { font-weight: 600; display: block; }
   .explain { display: block; font-size: 14px; color: var(--muted); max-width: 520px; margin-top: 3px; }
   .feed tbody tr { cursor: pointer; }
-  .feed tbody tr:hover { background: #eef2f7; }
-  .feed tbody tr.open { background: #e3ecf7; }
-  .pair { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #fff; max-width: 760px; }
-  .pair.differs { border-color: #e2b4b2; background: #fdf6f6; }
+  .feed tbody tr:hover { background: var(--hover-bg); }
+  .feed tbody tr.open { background: var(--open-bg); }
+  .pair { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: var(--surface); max-width: 760px; }
+  .pair.differs { border-color: var(--diff-border); background: var(--diff-bg); }
   .pair-head { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
   .pair .who { font-size: 12px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
   .pair .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.4; white-space: break-spaces; word-break: break-all; }
-  .pair .v mark { background: #f4c2bd; color: inherit; }
+  .pair .v mark { background: var(--mark-bg); color: inherit; }
   .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
   .pair .cause { font-size: 13px; color: var(--ink); margin-top: 4px; }
   .pair.folded .v { max-height: 8.4em; overflow: hidden; }
   .pr-list { display: flex; flex-direction: column; gap: 8px; }
-  .pr-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: #fff; }
+  .pr-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: var(--surface); }
   .pr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; }
   .pr-num { font-weight: 600; }
   .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
-  .badge.merged { background: #e5f3ea; color: var(--pass); }
-  .badge.open { background: #fbf1dc; color: var(--wait); }
+  .badge.merged { background: var(--badge-merged-bg); color: var(--pass); }
+  .badge.open { background: var(--badge-open-bg); color: var(--wait); }
   .pr-summary { margin-top: 4px; font-size: 14px; }
   .pr-recorded { margin-top: 6px; font-size: 13px; color: var(--muted); }
   .pr-recorded table { margin-top: 4px; }
   .pr-recorded td, .pr-recorded th { font-size: 13px; padding: 3px 6px; }
-  .pr-recorded tr.differs td { background: #eef6ee; font-weight: 600; color: var(--ink); }
+  .pr-recorded tr.differs td { background: var(--recorded-diff-bg); font-weight: 600; color: var(--ink); }
   .pr-recorded .absent { font-style: italic; color: var(--muted); font-weight: 400; }
   .kv td { font-size: 14px; overflow-wrap: anywhere; }
   .kv td:first-child { color: var(--muted); width: 220px; }
   .kv td.mono { overflow-wrap: anywhere; word-break: normal; }
   .kv td.mono.hash { word-break: break-all; }
-  .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #eef0f2; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
+  .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
-  .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
+  .fold { margin-top: 6px; font: inherit; font-size: 13px; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; }
   .open-lines { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; max-width: 760px; }
   .open-lines li { font-size: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   .in-review-count { margin-top: 6px; font-size: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-  details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
+  details summary { cursor: pointer; color: var(--link); margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
+  @media (max-width: 1050px) {
+    .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 640px) {
     main { padding: 16px 14px 40px; }
     .card-grid { grid-template-columns: 1fr; }
@@ -107,13 +170,23 @@
 </head>
 <body>
 <main>
-  <h1>Upstream pallas reads Dijkstra blocks, queries a Dijkstra node and fetches Leios endorser blocks</h1>
-  <p class="milestone">This page runs txpipe's merged pallas, from the <code>dijkstra</code> branch at commit <a id="headline-merged-link" href="https://github.com/txpipe/pallas/commit/36bd77d15">36bd77d15</a>.</p>
+  <h1>Dijkstra support in txpipe/pallas since 12/10</h1>
+  <p class="milestone">Merged on txpipe/pallas <code>dijkstra</code> at <a id="headline-merged-link" href="https://github.com/txpipe/pallas/commit/36bd77d15">36bd77d15</a>, mostly behind <code>unstable</code> and not in a release.</p>
   <p class="status" id="status">Connecting.</p>
 
   <section id="new-since">
-    <h2>New since 12/10</h2>
+    <h2>Merged for Dijkstra</h2>
     <div id="new-cards" class="card-grid"></div>
+  </section>
+
+  <section id="in-review">
+    <h2>In review</h2>
+    <div id="review-cards" class="card-grid"></div>
+  </section>
+
+  <section id="outside-dijkstra">
+    <h2>Also new in pallas, outside Dijkstra</h2>
+    <ul id="outside-dijkstra-prs" class="outside-list"></ul>
   </section>
 
   <section id="scoreboard-section">
@@ -178,16 +251,15 @@
     <h3>Also merged on this branch by txpipe</h3>
     <ul id="txpipe-prs" class="pr-compact"></ul>
     <details id="merged-details">
-      <summary>Startup checks (#924, #923, #922) and recorded 2026-12-10 counts</summary>
+      <summary>Startup checks (#924, #923, #922, #928) and recorded 2026-12-10 counts</summary>
       <div id="governance-map-body"></div>
       <div id="recorded-ladder-body"></div>
     </details>
   </section>
 
-  <section id="in-review">
-    <h2>In review</h2>
+  <section id="in-review-details">
+    <h2>In review details</h2>
     <p class="note">Everything in this section runs on open PRs not yet merged upstream.</p>
-    <div id="review-cards" class="card-grid"></div>
     <div id="in-review-v1"></div>
     <div id="txbuilder">
       <div id="txbuilder-body">Loading.</div>
@@ -325,6 +397,17 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     return el("td", { className: "count " + (c.pass === c.of ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() });
   }
 
+  function outsidePrRow(p) {
+    const nums = p.numbers.flatMap((n, idx) => (idx === 0 ? [prLink(n)] : [", ", prLink(n)]));
+    const stateCls = p.state === "merged" ? "badge merged" : "badge open";
+    return el("li", {}, [
+      el("span", { className: "pr-num" }, nums),
+      el("span", { className: stateCls, textContent: p.state }),
+      el("span", { className: "outside-author", textContent: p.author }),
+      el("span", { className: "outside-summary", textContent: p.summary }),
+    ]);
+  }
+
   function prCompactRow(p) {
     return el("li", {}, [
       el("span", { className: "pr-num" }, [prLink(p.number)]),
@@ -401,7 +484,22 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       el("div", { className: "cause", textContent: ro.before_status }),
       el("div", { className: "cause", textContent: ro.sorted_set_note }),
     ]);
-    document.getElementById("governance-map-body").replaceChildren(govBox, paramsBox, rewardBox);
+    const mp = v.startup.mempool_roundtrip;
+    const fmtMempool = (o) => {
+      if (o.kind === "error") return "decode error: " + o.message;
+      const elems = o.array_elements !== null ? o.array_elements + " elements" : "non array";
+      const match = o.matches_input ? "exact byte match" : o.added_validity_flag ? "added validity flag (4th element true)" : "bytes differ";
+      return o.bytes_len.toLocaleString() + " bytes, " + elems + ", " + match;
+    };
+    const mempoolBox = el("div", { className: "pair" }, [
+      el("div", { className: "pair-head" }, [el("span", { textContent: "Dijkstra mempool transaction round trip (#928, txpipe, with Pascal Grange's commits from #910)" })]),
+      el("div", { className: "who", textContent: "Input: " + mp.source + " (" + mp.input_bytes_len.toLocaleString() + " bytes, " + mp.input_elements + " elements)" }),
+      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
+      el("div", { className: "v fail", textContent: fmtMempool(mp.before) }),
+      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ")" }),
+      el("div", { className: "v pass", textContent: fmtMempool(mp.merged) }),
+    ]);
+    document.getElementById("governance-map-body").replaceChildren(govBox, paramsBox, rewardBox, mempoolBox);
     const recordedPrs = v.prs.filter((p) => p.state === "merged" && p.recorded !== null);
     document.getElementById("recorded-ladder-body").replaceChildren(...recordedPrs.map((p) => {
       const r = p.recorded;
@@ -528,7 +626,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
   function status() {
     if (!view) return;
     const s = document.getElementById("status");
-    const parts = ["Following ", el("b", { textContent: view.relay }), " with merged pallas " + view.merged_revision + ". "];
+    const parts = ["Following ", el("b", { textContent: view.relay }), ". "];
     if (view.at_tip) {
       parts.push("At the tip of the chain. ");
     } else if (view.tip_height !== null) {
@@ -778,6 +876,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     mergedLink.href = mergedHref;
     mergedLink.textContent = v.merged_revision;
     document.getElementById("new-cards").replaceChildren(...v.new_cards.map(capabilityCard));
+    document.getElementById("outside-dijkstra-prs").replaceChildren(...v.outside_dijkstra_prs.map(outsidePrRow));
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
       el("tr", {}, [
         el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]),

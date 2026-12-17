@@ -351,7 +351,7 @@ pub fn merged_cards(
         let total = u.cases.len();
         CapabilityCard {
             number: 5,
-            capability: "Read UTxOs holding Plutus V4 or guard scripts from a node.",
+            capability: "Read node UTxOs with Plutus V4 or guard scripts.",
             before_label: None,
             before: CardReading {
                 value: format!("{} of {}", u.before_decoded, total),
@@ -657,9 +657,14 @@ pub fn review_cards(
         },
         now: CardReading {
             value: format!(
-                "{} of {} blocks",
+                "{} of {} {}",
                 fmt_num(counts.mapped),
-                fmt_num(counts.blocks)
+                fmt_num(counts.blocks),
+                if counts.blocks == 1 {
+                    "block"
+                } else {
+                    "blocks"
+                }
             ),
             note: Some("mapped onto v1".to_string()),
             tone: if counts.blocks > 0 && counts.mapped == counts.blocks {
@@ -717,7 +722,7 @@ pub fn review_cards(
             },
             now: CardReading {
                 value: format!("{} of {} mapped", u.open_pr_mapped, total),
-                note: Some("proposal, guarding redeemer, parameters".to_string()),
+                note: Some("proposal, redeemer, parameters".to_string()),
                 tone: if u.open_pr_mapped == total {
                     CardTone::Pass
                 } else {
