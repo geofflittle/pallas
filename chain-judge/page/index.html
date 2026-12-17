@@ -7,15 +7,34 @@
 <style>
   :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
-  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 48px; }
-  h1 { font-size: 26px; margin: 0 0 8px; }
-  h2 { font-size: 18px; margin: 32px 0 8px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 48px; }
+  h1 { font-size: 23px; line-height: 1.25; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  #new-since h2 { margin: 12px 0 8px; }
   h3 { font-size: 16px; margin: 20px 0 6px; }
-  p { margin: 6px 0; }
-  .milestone { font-size: 17px; max-width: 900px; }
-  .status { color: var(--muted); margin-top: 12px; }
+  p { margin: 5px 0; }
+  .milestone { font-size: 15px; max-width: 960px; }
+  .status { color: var(--muted); font-size: 14px; margin-top: 6px; }
   .status b { color: var(--ink); }
   .error { color: var(--fail); }
+  .muted { color: var(--muted); }
+  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .cap-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+  .cap-card.review { border-color: #e4cf9b; background: #fffdf7; }
+  .cap-title { display: flex; align-items: baseline; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.3; }
+  .cap-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #e8eef5; color: var(--ink); font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .cap-card.review .cap-num { background: #fbf1dc; color: var(--wait); }
+  .cap-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cap-side { background: #f6f7f9; border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  .cap-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); font-weight: 600; }
+  .cap-val { font-size: 18px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 2px; overflow-wrap: anywhere; }
+  .cap-note { font-size: 12px; color: var(--muted); line-height: 1.25; margin-top: 2px; overflow-wrap: anywhere; }
+  .cap-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
+  .cap-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .pr-compact { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+  .pr-compact li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid #edf0f3; }
+  .pr-compact .pr-title { flex: 1 1 320px; }
+  .pr-compact .pr-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -59,7 +78,8 @@
   .pr-recorded .absent { font-style: italic; color: var(--muted); font-weight: 400; }
   .kv td { font-size: 14px; overflow-wrap: anywhere; }
   .kv td:first-child { color: var(--muted); width: 220px; }
-  .kv td.mono { word-break: break-all; }
+  .kv td.mono { overflow-wrap: anywhere; word-break: normal; }
+  .kv td.mono.hash { word-break: break-all; }
   .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #eef0f2; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -69,7 +89,9 @@
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
   @media (max-width: 640px) {
-    main { padding: 20px 14px 40px; }
+    main { padding: 16px 14px 40px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .cap-compare { grid-template-columns: 1fr; }
     th, td { padding: 6px 6px; }
     .score th, .score td { font-size: 13px; padding: 5px 4px; }
     .score .explain { font-size: 12px; }
@@ -86,6 +108,11 @@
   <h1>Upstream pallas reads Dijkstra blocks, queries a Dijkstra node and fetches Leios endorser blocks</h1>
   <p class="milestone">Everything above In review runs on txpipe/pallas, branch <code>dijkstra</code>, at <a id="headline-merged-link" href="https://github.com/txpipe/pallas/commit/e5714a924">e5714a924</a>.</p>
   <p class="status" id="status">Connecting.</p>
+
+  <section id="new-since">
+    <h2>New since 12/10</h2>
+    <div id="new-cards" class="card-grid"></div>
+  </section>
 
   <section id="scoreboard-section">
     <h2>Scoreboard</h2>
@@ -139,18 +166,23 @@
 
   <section id="merged-prs">
     <h2>Merged since 12/10</h2>
-    <p class="note">Ten merged PRs on txpipe/pallas, with links to their live sections above.</p>
-    <div id="prs" class="pr-list"></div>
+    <p class="note">Ten merged PRs on txpipe/pallas.</p>
+    <ul id="prs" class="pr-compact"></ul>
+    <details id="merged-details">
+      <summary>Startup UTxO RPC mapping (#924) and recorded 2026-12-10 counts</summary>
+      <div id="governance-map-body"></div>
+      <div id="recorded-ladder-body"></div>
+    </details>
   </section>
 
   <section id="in-review">
     <h2>In review</h2>
     <p class="note">Everything in this section runs on open PRs not yet merged upstream.</p>
+    <div id="review-cards" class="card-grid"></div>
     <div id="in-review-v1"></div>
     <div id="txbuilder">
       <div id="txbuilder-body">Loading.</div>
     </div>
-    <ul id="in-review-other" class="open-lines"></ul>
   </section>
 
   <section id="generated">
@@ -283,19 +315,62 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     return el("td", { className: "count " + (c.pass === c.of ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() });
   }
 
-  function prCard(p) {
-    const head = [
+  function prCompactRow(p) {
+    return el("li", {}, [
       el("span", { className: "pr-num" }, [prLink(p.number)]),
-      el("span", { className: "badge " + p.state, textContent: p.detail }),
+      el("span", { className: "pr-title", textContent: p.title }),
+      el("span", { className: "pr-date", textContent: p.date }),
+    ]);
+  }
+
+  function capabilityCard(card) {
+    const side = (label, reading) => {
+      const parts = [
+        el("div", { className: "cap-label", textContent: label }),
+        el("div", { className: "cap-val " + reading.tone, textContent: reading.value }),
+      ];
+      if (reading.note !== null) {
+        parts.push(el("div", { className: "cap-note", textContent: reading.note }));
+      }
+      return el("div", { className: "cap-side" }, parts);
+    };
+    const prNodes = card.prs.flatMap((n, idx) => (idx === 0 ? [prLink(n)] : [", ", prLink(n)]));
+    const badgeCls = card.merged ? "badge merged" : "badge open";
+    const metaLeft = [
+      el("span", { className: "pr-num" }, prNodes),
+      el("span", { className: badgeCls, textContent: card.provenance }),
     ];
-    if (p.section !== null) {
-      head.push(el("a", { href: p.section, textContent: "see live result" }));
-    }
-    const parts = [
-      el("div", { className: "pr-head" }, head),
-      el("div", { className: "pr-summary", textContent: p.summary }),
-    ];
-    if (p.recorded !== null) {
+    const metaRight = card.section !== null
+      ? [el("a", { href: card.section, textContent: "details" })]
+      : [];
+    return el("article", { className: "cap-card" + (card.merged ? "" : " review") }, [
+      el("div", { className: "cap-title" }, [
+        el("span", { className: "cap-num", textContent: String(card.number) }),
+        el("span", { textContent: card.capability }),
+      ]),
+      el("div", { className: "cap-compare" }, [
+        side("Before 12/10", card.before),
+        side(card.merged ? "Now" : "With open PR", card.now),
+      ]),
+      el("div", { className: "cap-meta" }, [
+        el("div", { className: "cap-links" }, metaLeft),
+        ...metaRight,
+      ]),
+    ]);
+  }
+
+  function renderMergedDetails(v) {
+    const g = v.startup.governance_map;
+    const govBox = el("div", { className: "pair" }, [
+      el("div", { className: "pair-head" }, [el("span", { textContent: "UTxO RPC Dijkstra mapping at startup (#924)" })]),
+      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", v1beta::Mapper)" }),
+      el("div", { className: "v", textContent: "Governance action: " + g.gov_action + "\nParameter update:  " + g.param_update }),
+      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
+      el("div", { className: "cause fail", textContent: g.before_status }),
+    ]);
+    document.getElementById("governance-map-body").replaceChildren(govBox);
+    const recordedPrs = v.prs.filter((p) => p.state === "merged" && p.recorded !== null);
+    document.getElementById("recorded-ladder-body").replaceChildren(...recordedPrs.map((p) => {
       const r = p.recorded;
       const rows = r.measures.map((m) => el("tr", { className: m.differs ? "differs" : "" }, [
         el("td", { textContent: m.name }),
@@ -307,12 +382,11 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
         el("th", { textContent: "Below (" + r.below_revision + ")" }),
         el("th", { textContent: "At #" + p.number + " (" + r.revision + ")" }),
       ]);
-      parts.push(el("div", { className: "pr-recorded" }, [
-        el("div", { textContent: "Recorded on " + r.date + " at pallas " + r.revision + ":" }),
+      return el("div", { className: "pr-recorded" }, [
+        el("div", {}, [prLink(p.number), " recorded on " + r.date + " at pallas " + r.revision + ":"]),
         el("table", {}, [el("thead", {}, [th]), el("tbody", {}, rows)]),
-      ]));
-    }
-    return el("div", { className: "pr-item" }, parts);
+      ]);
+    }));
   }
 
   function pair(title, titleClass, same, lines, comparison) {
@@ -434,76 +508,89 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     s.replaceChildren(...parts);
   }
 
-  function renderNode(n) {
+  function renderNode(n, utxoScripts) {
     const box = document.getElementById("node-body");
-    if (!n || n.kind === "disconnected") {
-      box.replaceChildren(el("p", { className: "note", textContent: "No local node socket is connected." }));
-      return;
-    }
     const parts = [];
-    const checked = n.checked_at_ms !== null ? "Last queried " + ago(n.checked_at_ms) + "." : "Waiting for first query.";
-    const eraText = n.era !== null ? " Current era index " + n.era + "." : "";
-    const label = n.checked_at_ms !== null && n.error === null ? "Local node connected." : "Local node configured.";
-    parts.push(el("div", { className: "note", textContent: label + eraText + " " + checked }));
-    if (n.error !== null) {
-      parts.push(el("div", { className: "error", textContent: "Node query error (retried): " + n.error }));
-    }
-    if (n.pparams !== null) {
-      const pp = n.pparams;
-      const ppChildren = [el("div", { className: "pair-head" }, [el("span", { textContent: "Protocol parameters (#919, #873)" })])];
-      if (pp.merged.kind === "ok") {
-        const m = pp.merged.value;
-        ppChildren.push(el("div", { className: "who", textContent: "Merged (" + view.merged_revision + "): protocol version " + m.protocol_version + ", " + m.fields_decoded + " Dijkstra fields decoded" }));
-        const rows = m.values.map((kv) => el("tr", {}, [el("td", { textContent: kv.name }), el("td", { className: "mono", textContent: kv.value })]));
-        const cmText = m.cost_models.map((c) => c.language + ": " + c.length + " params").join(", ");
-        rows.push(el("tr", {}, [el("td", { textContent: "Plutus cost models (#873)" }), el("td", { className: "mono", textContent: cmText })]));
-        ppChildren.push(el("table", { className: "kv" }, [el("tbody", {}, rows)]));
-      } else {
-        ppChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + pp.merged.message }));
+    if (!n || n.kind === "disconnected") {
+      parts.push(el("p", { className: "note", textContent: "No local node socket is connected." }));
+    } else {
+      const checked = n.checked_at_ms !== null ? "Last queried " + ago(n.checked_at_ms) + "." : "Waiting for first query.";
+      const eraText = n.era !== null ? " Current era index " + n.era + "." : "";
+      const label = n.checked_at_ms !== null && n.error === null ? "Local node connected." : "Local node configured.";
+      parts.push(el("div", { className: "note", textContent: label + eraText + " " + checked }));
+      if (n.error !== null) {
+        parts.push(el("div", { className: "error", textContent: "Node query error (retried): " + n.error }));
       }
-      ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ")" }));
-      ppChildren.push(el("div", { className: "cause" + (pp.before.kind === "error" ? " fail" : ""), textContent: pp.before_summary }));
-      const rawPp = pp.before.kind === "ok" ? pp.before.value.verbatim : pp.before.message;
-      const rawPpLabel = pp.before.kind === "ok" ? "Raw Before 12/10 reply" : "Raw Before 12/10 error";
-      ppChildren.push(el("details", {}, [
-        el("summary", { textContent: rawPpLabel }),
-        el("div", { className: "verbatim" + (pp.before.kind === "error" ? " fail" : ""), textContent: rawPp }),
-      ]));
-      parts.push(el("div", { className: "pair" }, ppChildren));
-    }
-    if (n.utxo !== null) {
-      const u = n.utxo;
-      const uChildren = [
-        el("div", { className: "pair-head" }, [el("span", { textContent: "Recent transaction UTxO check (#920)" })]),
-        el("div", { className: "who", textContent: u.source + " at slot " + u.block_slot.toLocaleString() + ", tx " + u.tx_hash }),
-      ];
-      if (u.merged.kind === "ok") {
-        const fmtOut = (o) => {
-          const assets = o.assets.length > 0 ? ", assets " + o.assets.join(", ") : "";
-          return o.lovelace.toLocaleString() + " lovelace, addr " + o.address.slice(0, 24) + "..., datum " + o.datum + ", script " + o.script_ref + assets;
-        };
-        for (const item of u.merged.value) {
-          const badge = item.status === "same" ? el("span", { className: "pass", textContent: "same" })
-            : item.status === "spent" ? el("span", { className: "wait", textContent: "spent" })
-            : el("span", { className: "fail", textContent: "differs" });
-          uChildren.push(el("div", { className: "who" }, ["Output #" + item.index + " ", badge]));
-          uChildren.push(el("div", { className: "v", textContent: "Block: " + fmtOut(item.from_block) }));
-          uChildren.push(el("div", { className: "v", textContent: "Node:  " + (item.from_node ? fmtOut(item.from_node) : "already spent") }));
+      if (n.pparams !== null) {
+        const pp = n.pparams;
+        const ppChildren = [el("div", { className: "pair-head" }, [el("span", { textContent: "Protocol parameters (#919, #873)" })])];
+        if (pp.merged.kind === "ok") {
+          const m = pp.merged.value;
+          ppChildren.push(el("div", { className: "who", textContent: "Merged (" + view.merged_revision + "): protocol version " + m.protocol_version + ", " + m.fields_decoded + " Dijkstra fields decoded" }));
+          const rows = m.values.map((kv) => el("tr", {}, [el("td", { textContent: kv.name }), el("td", { className: "mono", textContent: kv.value })]));
+          const cmText = m.cost_models.map((c) => c.language + ": " + c.length + " params").join(", ");
+          rows.push(el("tr", {}, [el("td", { textContent: "Plutus cost models (#873)" }), el("td", { className: "mono", textContent: cmText })]));
+          ppChildren.push(el("table", { className: "kv" }, [el("tbody", {}, rows)]));
+        } else {
+          ppChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + pp.merged.message }));
         }
-      } else {
-        uChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + u.merged.message }));
+        ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ")" }));
+        ppChildren.push(el("div", { className: "cause" + (pp.before.kind === "error" ? " fail" : ""), textContent: pp.before_summary }));
+        const rawPp = pp.before.kind === "ok" ? pp.before.value.verbatim : pp.before.message;
+        const rawPpLabel = pp.before.kind === "ok" ? "Raw Before 12/10 reply" : "Raw Before 12/10 error";
+        ppChildren.push(el("details", {}, [
+          el("summary", { textContent: rawPpLabel }),
+          el("div", { className: "verbatim" + (pp.before.kind === "error" ? " fail" : ""), textContent: rawPp }),
+        ]));
+        parts.push(el("div", { className: "pair" }, ppChildren));
       }
-      uChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ")" }));
-      uChildren.push(el("div", { className: "cause" + (u.before.kind === "error" ? " fail" : ""), textContent: u.before_summary }));
-      const rawUtxo = u.before.kind === "ok" ? u.before.value.verbatim : u.before.message;
-      const rawUtxoLabel = u.before.kind === "ok" ? "Raw Before 12/10 reply" : "Raw Before 12/10 error";
-      uChildren.push(el("details", {}, [
-        el("summary", { textContent: rawUtxoLabel }),
-        el("div", { className: "verbatim" + (u.before.kind === "error" ? " fail" : ""), textContent: rawUtxo }),
-      ]));
-      parts.push(el("div", { className: "pair" }, uChildren));
-    } else if (n.error === null) {
-      parts.push(el("div", { className: "note", textContent: "Waiting for a block with a transaction to query its outputs." }));
+      if (n.utxo !== null) {
+        const u = n.utxo;
+        const uChildren = [
+          el("div", { className: "pair-head" }, [el("span", { textContent: "Recent transaction UTxO check (#920)" })]),
+          el("div", { className: "who", textContent: u.source + " at slot " + u.block_slot.toLocaleString() + ", tx " + u.tx_hash }),
+        ];
+        if (u.merged.kind === "ok") {
+          const fmtOut = (o) => {
+            const assets = o.assets.length > 0 ? ", assets " + o.assets.join(", ") : "";
+            return o.lovelace.toLocaleString() + " lovelace, addr " + o.address.slice(0, 24) + "..., datum " + o.datum + ", script " + o.script_ref + assets;
+          };
+          for (const item of u.merged.value) {
+            const badge = item.status === "same" ? el("span", { className: "pass", textContent: "same" })
+              : item.status === "spent" ? el("span", { className: "wait", textContent: "spent" })
+              : el("span", { className: "fail", textContent: "differs" });
+            uChildren.push(el("div", { className: "who" }, ["Output #" + item.index + " ", badge]));
+            uChildren.push(el("div", { className: "v", textContent: "Block: " + fmtOut(item.from_block) }));
+            uChildren.push(el("div", { className: "v", textContent: "Node:  " + (item.from_node ? fmtOut(item.from_node) : "already spent") }));
+          }
+        } else {
+          uChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + u.merged.message }));
+        }
+        uChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ")" }));
+        uChildren.push(el("div", { className: "cause" + (u.before.kind === "error" ? " fail" : ""), textContent: u.before_summary }));
+        const rawUtxo = u.before.kind === "ok" ? u.before.value.verbatim : u.before.message;
+        const rawUtxoLabel = u.before.kind === "ok" ? "Raw Before 12/10 reply" : "Raw Before 12/10 error";
+        uChildren.push(el("details", {}, [
+          el("summary", { textContent: rawUtxoLabel }),
+          el("div", { className: "verbatim" + (u.before.kind === "error" ? " fail" : ""), textContent: rawUtxo }),
+        ]));
+        parts.push(el("div", { className: "pair" }, uChildren));
+      } else if (n.error === null) {
+        parts.push(el("div", { className: "note", textContent: "Waiting for a block with a transaction to query its outputs." }));
+      }
+    }
+    if (utxoScripts && utxoScripts.cases.length > 0) {
+      const sChildren = [
+        el("div", { className: "pair-head" }, [el("span", { textContent: "Plutus V4 and guard script UTxO replies at startup (#920)" })]),
+      ];
+      for (const c of utxoScripts.cases) {
+        const beforeText = c.before.kind === "ok" ? c.before.value : "refused: " + c.before.message;
+        const mergedText = c.merged.kind === "ok" ? c.merged.value : "refused: " + c.merged.message;
+        sChildren.push(el("div", { className: "who", textContent: c.name + " (" + c.source + ")" }));
+        sChildren.push(el("div", { className: "v", textContent: "Before 12/10 (" + view.base_revision + "): " + beforeText }));
+        sChildren.push(el("div", { className: "v pass", textContent: "Merged (" + view.merged_revision + "): " + mergedText }));
+      }
+      parts.push(el("div", { className: "pair" }, sChildren));
     }
     box.replaceChildren(...parts);
   }
@@ -531,13 +618,23 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
         ["Transactions fetched", fetched],
         ["Transactions decoded by pallas", decoded],
         ["Fetched", ago(eb.fetched_at_ms)],
-      ].map(([k, v]) => el("tr", {}, [el("td", { textContent: k }), el("td", { className: "mono" + (k === "Transactions decoded by pallas" && ok ? " pass" : ""), textContent: v })]));
+      ].map(([k, v]) => el("tr", {}, [el("td", { textContent: k }), el("td", { className: "mono" + (k === "Endorser block hash" ? " hash" : "") + (k === "Transactions decoded by pallas" && ok ? " pass" : ""), textContent: v })]));
       parts.push(el("div", { className: "pair" }, [
         el("div", { className: "pair-head" }, [el("span", { textContent: "Newest fetched endorser block" })]),
         el("table", { className: "kv" }, [el("tbody", {}, rows)]),
       ]));
     } else if (l.error === null) {
       parts.push(el("div", { className: "note", textContent: "Connected and waiting for the next offered endorser block." }));
+    }
+    if (l.before_probe !== null) {
+      const p = l.before_probe;
+      parts.push(el("div", { className: "pair" }, [
+        el("div", { className: "pair-head" }, [el("span", { textContent: "Before 12/10 (" + view.base_revision + ") relay probe" })]),
+        el("div", { className: "cause" + (p.headline === "Fetched endorser block" ? " pass" : " fail"), textContent: p.headline }),
+        el("div", { className: "who", textContent: p.detail }),
+      ]));
+    } else {
+      parts.push(el("div", { className: "note", textContent: "Probing relay once with Before 12/10 pallas-network2." }));
     }
     box.replaceChildren(...parts);
   }
@@ -568,6 +665,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
   }
 
   function renderInReview(v) {
+    document.getElementById("review-cards").replaceChildren(...v.review_cards.map(capabilityCard));
     const open = v.prs.filter((p) => p.state === "open");
     const byNum = (n) => open.find((p) => p.number === n);
     const pr835 = byNum(835);
@@ -593,12 +691,6 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       ]),
     ]));
     renderTxBuilder(v.txbuilder, byNum(937));
-    const others = open.filter((p) => p.number !== 835 && p.number !== 937);
-    document.getElementById("in-review-other").replaceChildren(...others.map((p) => el("li", {}, [
-      el("span", { className: "pr-num" }, [prLink(p.number)]),
-      el("span", { className: "badge open", textContent: p.detail }),
-      el("span", { textContent: p.summary }),
-    ])));
   }
 
   function render(v) {
@@ -610,6 +702,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     const mergedLink = document.getElementById("merged-link");
     mergedLink.href = mergedHref;
     mergedLink.textContent = v.merged_revision;
+    document.getElementById("new-cards").replaceChildren(...v.new_cards.map(capabilityCard));
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
       el("tr", {}, [
         el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]),
@@ -617,8 +710,9 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
         cell(r.merged),
         pr(r.pr),
       ])));
-    document.getElementById("prs").replaceChildren(...v.prs.filter((p) => p.state === "merged").map(prCard));
-    renderNode(v.node);
+    document.getElementById("prs").replaceChildren(...v.prs.filter((p) => p.state === "merged").map(prCompactRow));
+    renderMergedDetails(v);
+    renderNode(v.node, v.startup.utxo_scripts);
     renderLeios(v.leios);
     renderInReview(v);
     document.getElementById("feed").replaceChildren(...v.feed.map(row));

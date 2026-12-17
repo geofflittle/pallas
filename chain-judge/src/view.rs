@@ -255,6 +255,7 @@ pub(crate) mod tests {
         assert!(h1.contains("Leios endorser blocks"), "{h1}");
 
         let expected = [
+            "New since 12/10",
             "Scoreboard",
             "Live node queries",
             "Leios endorser blocks",
@@ -272,6 +273,22 @@ pub(crate) mod tests {
             });
             cursor += found + needle.len();
         }
+        assert!(
+            page.contains("id=\"new-cards\""),
+            "missing new cards container"
+        );
+        assert!(
+            page.contains("id=\"review-cards\""),
+            "missing review cards container"
+        );
+        let narrow = page
+            .split("@media (max-width: 640px) {")
+            .nth(1)
+            .unwrap_or("");
+        assert!(
+            rule(narrow, ".cap-compare").contains("grid-template-columns: 1fr"),
+            "capability cards stack Before and Now on a phone"
+        );
         assert!(!page.contains("<th>Open PR"), "Open PR column removed");
         let feed_head = page
             .split("<table class=\"feed\">")

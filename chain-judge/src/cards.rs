@@ -158,13 +158,16 @@ pub fn merged_cards(
             number: 2,
             capability: "Read every field of a Dijkstra header and its Leios fields.",
             before: CardReading {
-                value: recorded_pair(hv_below),
+                value: match hv_below {
+                    Cell::NotAvailable { .. } => "No header version".to_string(),
+                    other => recorded_pair(other),
+                },
                 note: Some(format!("{} generated values", recorded_pair(gen_below))),
                 tone: CardTone::Fail,
             },
             now: CardReading {
                 value: recorded_pair(hv_at),
-                note: Some(format!("{} generated values", recorded_pair(gen_at))),
+                note: Some(format!("headers, {} generated", recorded_pair(gen_at))),
                 tone: CardTone::Pass,
             },
             prs: vec![914],
