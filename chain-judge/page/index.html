@@ -37,7 +37,7 @@
   .pair { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #fff; max-width: 760px; }
   .pair.differs { border-color: #e2b4b2; background: #fdf6f6; }
   .pair-head { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
-  .pair .who { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .pair .who { font-size: 12px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
   .pair .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.4; white-space: break-spaces; word-break: break-all; }
   .pair .v mark { background: #f4c2bd; color: inherit; }
   .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
@@ -56,8 +56,9 @@
   .pr-recorded td, .pr-recorded th { font-size: 13px; padding: 3px 6px; }
   .pr-recorded tr.differs td { background: #eef6ee; font-weight: 600; color: var(--ink); }
   .pr-recorded .absent { font-style: italic; color: var(--muted); font-weight: 400; }
-  .kv td { font-size: 14px; }
+  .kv td { font-size: 14px; overflow-wrap: anywhere; }
   .kv td:first-child { color: var(--muted); width: 220px; }
+  .kv td.mono { word-break: break-all; }
   .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #eef0f2; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -66,6 +67,9 @@
   @media (max-width: 640px) {
     main { padding: 20px 14px 40px; }
     th, td { padding: 6px 6px; }
+    .score th, .score td { font-size: 13px; padding: 5px 4px; }
+    .score .explain { font-size: 12px; }
+    .kv td:first-child { width: 125px; }
     .feed thead { display: none; }
     .feed tbody tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); padding: 6px 0; }
     .feed td { border: 0; padding: 2px 6px; }
