@@ -43,12 +43,14 @@ pub struct Config {
     pub magic: u64,
     pub listen: String,
     pub node_socket: Option<String>,
+    pub from_origin: bool,
 }
 
-/// Parses optional positional arguments `[relay [magic [listen]]]` and `--node-socket <path>`.
+/// Parses optional positional arguments `[relay [magic [listen]]]`, `--node-socket <path>` and `--from-origin`.
 pub fn parse_args(args: &[String]) -> Result<Config, String> {
     let mut positional: Vec<String> = Vec::new();
     let mut node_socket: Option<String> = None;
+    let mut from_origin = false;
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
@@ -63,6 +65,9 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
                 return Err("--node-socket requires a socket path".to_string());
             }
             node_socket = Some(path.to_string());
+            i += 1;
+        } else if arg == "--from-origin" {
+            from_origin = true;
             i += 1;
         } else if arg.starts_with("--") {
             return Err(format!("unknown flag {arg}"));
@@ -90,6 +95,7 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         magic,
         listen,
         node_socket,
+        from_origin,
     })
 }
 
@@ -1014,9 +1020,14 @@ mod tests {
         assert_eq!(cfg.listen, "127.0.0.1:8165");
         assert_eq!(cfg.node_socket.as_deref(), Some("/tmp/node.socket"));
 
-        let eq_args = vec!["--node-socket=/tmp/eq.socket".to_string()];
+        let eq_args = vec![
+            "--node-socket=/tmp/eq.socket".to_string(),
+            "--from-origin".to_string(),
+        ];
         let eq_cfg = parse_args(&eq_args).unwrap();
         assert_eq!(eq_cfg.node_socket.as_deref(), Some("/tmp/eq.socket"));
+        assert!(eq_cfg.from_origin);
+        assert!(!def.from_origin);
 
         assert!(parse_args(&["--node-socket".to_string()]).is_err());
         assert!(parse_args(&["--unknown".to_string()]).is_err());

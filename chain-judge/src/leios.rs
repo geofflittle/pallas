@@ -29,6 +29,9 @@ const TIP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Wait before reconnecting after a Leios connection error.
 const RECONNECT_WAIT: Duration = Duration::from_secs(10);
 
+/// Idle timeout before reconnecting a silent Leios overlay connection.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// Maximum number of tracked endorser block bodies retained in memory.
 const MAX_TRACKED_BODIES: usize = 64;
 
@@ -226,10 +229,8 @@ async fn relay_tip(peer: PeerId, magic: u64) -> Result<Point, String> {
                     network.execute(InitiatorCommand::Housekeeping);
                 }
                 evt = network.poll_next() => {
-                    match evt {
-                        Some(InitiatorEvent::IntersectionFound(_, _, tip)) => return Ok(tip.0),
-                        Some(_) => {}
-                        None => return Err("relay tip connection closed".to_string()),
+                    if let Some(InitiatorEvent::IntersectionFound(_, _, tip)) = evt {
+                        return Ok(tip.0);
                     }
                 }
             }
@@ -258,7 +259,7 @@ pub async fn follow_leios(
     }
 }
 
-/// Runs one Leios overlay session until it closes or errors.
+/// Runs one Leios overlay session until it goes idle or errors.
 async fn follow_leios_once(
     relay: &str,
     magic: u64,
@@ -276,16 +277,21 @@ async fn follow_leios_once(
 
     let mut housekeeping = tokio::time::interval(HOUSEKEEPING_INTERVAL);
     let mut tracker = LeiosTracker::default();
+    let mut last_event = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
             _ = housekeeping.tick() => {
+                if last_event.elapsed() > IDLE_TIMEOUT {
+                    return Err("Leios overlay connection went idle".to_string());
+                }
                 network.execute(InitiatorCommand::Housekeeping);
             }
             evt = network.poll_next() => {
                 let Some(evt) = evt else {
-                    return Err("Leios peer stream closed".to_string());
+                    continue;
                 };
+                last_event = tokio::time::Instant::now();
                 let (commands, updated) = {
                     let mut state = shared.lock().unwrap();
                     let before = state.clone();

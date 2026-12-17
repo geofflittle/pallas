@@ -32,6 +32,7 @@ async fn main() {
     tokio::spawn(follow(
         config.relay.clone(),
         config.magic,
+        config.from_origin,
         shared.clone(),
         changed.clone(),
     ));

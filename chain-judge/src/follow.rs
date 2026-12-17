@@ -39,9 +39,15 @@ struct Seen {
 }
 
 /// Follows the node at `addr` for as long as the program runs, reconnecting after a failure, and signals `changed` on every change.
-pub async fn follow(addr: String, magic: u64, shared: Shared, changed: watch::Sender<()>) {
+pub async fn follow(
+    addr: String,
+    magic: u64,
+    from_origin: bool,
+    shared: Shared,
+    changed: watch::Sender<()>,
+) {
     loop {
-        let err = follow_once(&addr, magic, &shared, &changed)
+        let err = follow_once(&addr, magic, from_origin, &shared, &changed)
             .await
             .unwrap_err();
         eprintln!("FOLLOW error={err}");
@@ -59,20 +65,44 @@ pub async fn follow(addr: String, magic: u64, shared: Shared, changed: watch::Se
 async fn follow_once(
     addr: &str,
     magic: u64,
+    from_origin: bool,
     shared: &Shared,
     changed: &watch::Sender<()>,
 ) -> Result<(), String> {
     let mut peer = PeerClient::connect(addr, magic)
         .await
         .map_err(|e| format!("connect: {e}"))?;
-    let mut points = shared.lock().unwrap().chain.recent_points(RECONNECT_POINTS);
-    points.push(Point::Origin);
-    let (found, _) = peer
-        .chainsync()
-        .find_intersect(points)
-        .await
-        .map_err(|e| format!("intersect: {e}"))?;
-    {
+    let recent = shared.lock().unwrap().chain.recent_points(RECONNECT_POINTS);
+    let empty_chain = shared.lock().unwrap().chain.judgements().is_empty();
+    if !from_origin && empty_chain {
+        let tip_point = peer
+            .chainsync()
+            .intersect_tip()
+            .await
+            .map_err(|e| format!("intersect tip: {e}"))?;
+        eprintln!("INTERSECT tip={tip_point:?}");
+        if matches!(tip_point, Point::Specific(_, _)) {
+            let body = peer
+                .blockfetch()
+                .fetch_single(tip_point)
+                .await
+                .map_err(|e| format!("fetch tip block: {e}"))?;
+            let mut f = shared.lock().unwrap();
+            f.chain.forward(&body)?;
+            f.last_block_at_ms = Some(now_ms());
+            f.error = None;
+        } else {
+            shared.lock().unwrap().error = None;
+        }
+    } else {
+        let mut points = recent;
+        points.push(Point::Origin);
+        let (found, tip) = peer
+            .chainsync()
+            .find_intersect(points)
+            .await
+            .map_err(|e| format!("intersect: {e}"))?;
+        eprintln!("INTERSECT found={found:?} tip_block={}", tip.1);
         let mut f = shared.lock().unwrap();
         f.chain.backward(&found.unwrap_or(Point::Origin));
         f.error = None;
