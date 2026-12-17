@@ -868,7 +868,7 @@ async fn poll_once(socket: &str, magic: u64, candidates: Vec<RecentTx>) -> NodeS
     }
 }
 
-/// Queries protocol parameters and optionally UTxOs using merged pallas (`e5714a924`).
+/// Queries protocol parameters and optionally UTxOs using merged pallas (`36bd77d15`).
 async fn query_merged(
     socket: &str,
     magic: u64,

@@ -58,7 +58,7 @@ impl LedgerContext for EmptyLedger {
     }
 }
 
-/// Builds a `UTxOByAddress` CBOR reply holding one output with the given script reference CBOR hex, matching `queries_v16/dijkstra.rs` tests at e5714a924.
+/// Builds a `UTxOByAddress` CBOR reply holding one output with the given script reference CBOR hex, matching `queries_v16/dijkstra.rs` tests at 36bd77d15.
 fn utxo_reply_with_script_ref(script_ref_hex: &str) -> Vec<u8> {
     let input = format!("825820{}01", "00".repeat(32));
     let address = format!("00581d61{}", "00".repeat(28));

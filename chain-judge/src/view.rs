@@ -13,7 +13,7 @@ use crate::startup_checks::StartupChecks;
 use crate::txbuilder::TxBuilderComparison;
 
 /// The merged upstream pallas revision the manifest pins.
-pub const MERGED_REVISION: &str = "e5714a924";
+pub const MERGED_REVISION: &str = "36bd77d15";
 
 /// The pallas revision before 12/10 that the base column and detail view compare against.
 pub const BASE_REVISION: &str = "1cc2fe8ba";
@@ -196,7 +196,7 @@ pub(crate) mod tests {
     #[test]
     fn the_snapshot_holds_the_followed_state() {
         let v = snapshot();
-        assert_eq!(v["merged_revision"], json!("e5714a924"));
+        assert_eq!(v["merged_revision"], json!("36bd77d15"));
         assert_eq!(v["base_revision"], json!("1cc2fe8ba"));
         assert_eq!(v["pr835_revision"], json!("3428bbdbf"));
         assert_eq!(v["relay"], json!("relay:3001"));
