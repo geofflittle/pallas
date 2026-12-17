@@ -16,3 +16,14 @@ The check compares what `block-view.js` reads over grpc-web with grpcurl's answe
 bash check/expected.sh      # grpcurl and jq, writes check/expected/*.json
 npm ci && npm run check     # node 20 or later, prints "check: 6 of 6 cases agree"
 ```
+
+## Dijkstra support page
+
+`chain-judge` follows the Musashi testnet and serves a page comparing pallas before 12/10 with pallas now. The pallas revisions it compares are pinned in `chain-judge/Cargo.toml`.
+
+```
+cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket <path>   # serves http://127.0.0.1:8164
+bash chain-judge/screenshot.sh dijkstra-support.png                                  # needs Google Chrome, curl and jq
+```
+
+Card 4 reads a local Musashi node through `--node-socket`. `chain-judge/node-socket.sh` forwards one over ssh. Add `--from-origin` to check every block from the first.
