@@ -35,6 +35,8 @@ pub struct View {
     pub latest_certifying: Option<usize>,
     pub relay: String,
     pub at_tip: bool,
+    pub checked_blocks: usize,
+    pub tip_height: Option<u64>,
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
@@ -161,6 +163,8 @@ pub fn view(
         latest_certifying: followed.chain.latest_certifying(),
         relay: relay.to_string(),
         at_tip: followed.at_tip,
+        checked_blocks: c.blocks,
+        tip_height: followed.tip_height,
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
         scoreboard,
@@ -195,6 +199,7 @@ pub(crate) mod tests {
         Followed {
             chain,
             at_tip: true,
+            tip_height: Some(58_739),
             last_block_at_ms: Some(1_765_300_000_000),
             error: None,
         }
@@ -219,6 +224,8 @@ pub(crate) mod tests {
         assert_eq!(v["pr835_revision"], json!("3428bbdbf"));
         assert_eq!(v["relay"], json!("relay:3001"));
         assert_eq!(v["at_tip"], json!(true));
+        assert_eq!(v["checked_blocks"], json!(3));
+        assert_eq!(v["tip_height"], json!(58_739));
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
         assert_eq!(v["node"]["kind"], json!("disconnected"));

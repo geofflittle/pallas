@@ -403,7 +403,13 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     if (!view) return;
     const s = document.getElementById("status");
     const parts = ["Following ", el("b", { textContent: view.relay }), " with merged pallas " + view.merged_revision + ". "];
-    parts.push(view.at_tip ? "At the tip of the chain. " : "Catching up from the first block. ");
+    if (view.at_tip) {
+      parts.push("At the tip of the chain. ");
+    } else if (view.tip_height !== null) {
+      parts.push("Catching up: " + view.checked_blocks.toLocaleString() + " of " + view.tip_height.toLocaleString() + " blocks checked. ");
+    } else {
+      parts.push("Catching up from the first block. ");
+    }
     if (view.last_block_at_ms !== null) parts.push("Last block checked " + ago(view.last_block_at_ms) + ".");
     if (view.error !== null) parts.push(el("span", { className: "error", textContent: " The connection failed and is retried: " + view.error }));
     s.replaceChildren(...parts);

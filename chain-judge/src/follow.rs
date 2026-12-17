@@ -12,7 +12,7 @@ use crate::chain::Chain;
 use crate::judge::{block_slot_and_previous, header_slot_and_previous};
 
 /// Blocks asked for in one blockfetch range while catching up.
-const BATCH: usize = 500;
+const BATCH: usize = 100;
 
 /// Points of recent blocks a reconnect offers the node to intersect at.
 const RECONNECT_POINTS: usize = 20;
@@ -25,6 +25,7 @@ const RECONNECT_WAIT: Duration = Duration::from_secs(10);
 pub struct Followed {
     pub chain: Chain,
     pub at_tip: bool,
+    pub tip_height: Option<u64>,
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
 }
@@ -105,6 +106,7 @@ async fn follow_once(
         eprintln!("INTERSECT found={found:?} tip_block={}", tip.1);
         let mut f = shared.lock().unwrap();
         f.chain.backward(&found.unwrap_or(Point::Origin));
+        f.tip_height = Some(tip.1);
         f.error = None;
     }
     changed.send_replace(());
@@ -122,18 +124,21 @@ async fn follow_once(
                 let (slot, previous) = header_slot_and_previous(&header.cbor)?;
                 pending.push(Seen { slot, previous });
                 if let Some((count, hash)) = fetchable(&pending, &tip.0, awaited)? {
-                    fetch(&mut peer, &pending[..count], &hash, shared).await?;
+                    fetch(&mut peer, &pending[..count], &hash, tip.1, shared).await?;
                     pending.drain(..count);
                     changed.send_replace(());
                 }
             }
-            NextResponse::RollBackward(point, _) => {
+            NextResponse::RollBackward(point, tip) => {
                 if let Point::Specific(slot, _) = &point {
                     pending.retain(|s| s.slot <= *slot);
                 } else {
                     pending.clear();
                 }
-                shared.lock().unwrap().chain.backward(&point);
+                let mut f = shared.lock().unwrap();
+                f.chain.backward(&point);
+                f.tip_height = Some(tip.1);
+                drop(f);
                 changed.send_replace(());
             }
             NextResponse::Await => {
@@ -182,6 +187,7 @@ async fn fetch(
     peer: &mut PeerClient,
     seen: &[Seen],
     last_hash: &[u8],
+    tip_height: u64,
     shared: &Shared,
 ) -> Result<(), String> {
     let hash_of = |i: usize| -> Result<Vec<u8>, String> {
@@ -217,6 +223,7 @@ async fn fetch(
         }
         let mut f = shared.lock().unwrap();
         f.chain.forward(body)?;
+        f.tip_height = Some(tip_height);
         f.last_block_at_ms = Some(now_ms());
     }
     Ok(())
