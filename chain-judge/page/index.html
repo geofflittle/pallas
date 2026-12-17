@@ -384,7 +384,8 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     const paramsBox = el("div", { className: "pair" }, [
       el("div", { className: "pair-head" }, [el("span", { textContent: "Dijkstra validation parameters at startup (#923)" })]),
       el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", pallas-validate unstable)" }),
-      el("div", { className: "v", textContent: "Protocol version: " + dp.protocol_version + ", leios_committee_size: " + dp.leios_committee_size + ", peras_cert_boost: " + dp.peras_cert_boost + "\nvalidate_tx (Dijkstra tx): " + dp.dijkstra_tx_outcome + "\nvalidate_tx (Conway tx):   " + dp.conway_tx_outcome }),
+      el("div", { className: "v", textContent: "Type: " + dp.type_name + "\nProtocol version: " + dp.protocol_version + ", leios_committee_size: " + dp.leios_committee_size + ", peras_cert_boost: " + dp.peras_cert_boost + "\nvalidate_tx (Dijkstra tx): " + dp.dijkstra_tx_outcome + "\nvalidate_tx (Conway tx):   " + dp.conway_tx_outcome }),
+      el("div", { className: "cause", textContent: "Phase 1 validation returns " + dp.dijkstra_tx_outcome + " for Dijkstra." }),
       el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
       el("div", { className: "cause fail", textContent: dp.before_status }),
     ]);
@@ -393,10 +394,11 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       el("div", { className: "pair-head" }, [el("span", { textContent: "Reward account ordering at startup (#922)" })]),
       el("div", { className: "who", textContent: "Ledger order (network, script before key, hash)" }),
       el("div", { className: "v", textContent: ro.expected_order.join(", ") }),
-      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ", withdrawals_sorted_set): " + ro.before_matched + " of " + ro.accounts_total + " match" }),
-      el("div", { className: "v fail", textContent: ro.before_order.join(", ") }),
-      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", cmp_reward_accounts): " + ro.merged_matched + " of " + ro.accounts_total + " match" }),
+      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", pallas-traverse cmp_reward_accounts): " + ro.merged_matched + " of " + ro.accounts_total + " in order" }),
       el("div", { className: "v pass", textContent: ro.merged_order.join(", ") }),
+      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
+      el("div", { className: "cause", textContent: ro.before_status }),
+      el("div", { className: "cause", textContent: ro.sorted_set_note }),
     ]);
     document.getElementById("governance-map-body").replaceChildren(govBox, paramsBox, rewardBox);
     const recordedPrs = v.prs.filter((p) => p.state === "merged" && p.recorded !== null);

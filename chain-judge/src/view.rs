@@ -214,6 +214,12 @@ pub(crate) mod tests {
             .map(|p| p["number"].as_u64().unwrap())
             .collect();
         assert_eq!(txpipe_nums, vec![921, 926, 927, 928, 933]);
+        assert!(v["startup"]["reward_order"].get("before_matched").is_none());
+        assert!(v["startup"]["reward_order"].get("before_order").is_none());
+        assert_eq!(
+            v["startup"]["dijkstra_params"]["type_name"],
+            json!("MultiEraProtocolParameters::Dijkstra(DijkstraProtParams)")
+        );
     }
 
     #[test]
@@ -322,6 +328,12 @@ pub(crate) mod tests {
             !milestone.to_lowercase().contains("our"),
             "source line must not claim whole branch is our work: {milestone}"
         );
+        assert!(!page.contains("before_matched"));
+        assert!(!page.contains("before_order"));
+        assert!(page.contains("Phase 1 validation returns "));
+        assert!(page.contains("dp.type_name"));
+        assert!(page.contains("ro.before_status"));
+        assert!(page.contains("ro.sorted_set_note"));
     }
 
     #[test]

@@ -52,6 +52,7 @@ pub struct GovernanceMapCheck {
 /// Startup check of holding Dijkstra protocol parameters in `pallas-validate` (#923).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DijkstraParamsCheck {
+    pub type_name: &'static str,
     pub protocol_version: usize,
     pub leios_committee_size: u16,
     pub peras_cert_boost: u16,
@@ -60,15 +61,15 @@ pub struct DijkstraParamsCheck {
     pub before_status: &'static str,
 }
 
-/// Startup comparison of ordering raw reward accounts on Before 12/10 and Merged (#922).
+/// Startup check of ordering raw reward accounts with `cmp_reward_accounts` (#922).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RewardOrderCheck {
     pub accounts_total: usize,
-    pub before_matched: usize,
     pub merged_matched: usize,
     pub expected_order: Vec<String>,
-    pub before_order: Vec<String>,
     pub merged_order: Vec<String>,
+    pub before_status: &'static str,
+    pub sorted_set_note: &'static str,
 }
 
 /// All startup capability checks computed once when the server boots.
@@ -396,6 +397,7 @@ pub fn check_dijkstra_params() -> DijkstraParamsCheck {
     };
 
     DijkstraParamsCheck {
+        type_name: "MultiEraProtocolParameters::Dijkstra(DijkstraProtParams)",
         protocol_version,
         leios_committee_size,
         peras_cert_boost,
@@ -405,7 +407,7 @@ pub fn check_dijkstra_params() -> DijkstraParamsCheck {
     }
 }
 
-/// Runs the #922 reward account order check on four accounts across Before 12/10 and Merged.
+/// Runs the #922 reward account order check on four accounts against the expected ledger order.
 pub fn check_reward_order() -> RewardOrderCheck {
     let testnet_script = reward_account(0xf0, 2);
     let testnet_key = reward_account(0xe0, 1);
@@ -440,17 +442,6 @@ pub fn check_reward_order() -> RewardOrderCheck {
         mainnet_key.clone(),
     ]);
 
-    let base_tx = base_pallas_traverse::MultiEraTx::decode_for_era(
-        base_pallas_traverse::Era::Conway,
-        &tx_cbor,
-    )
-    .expect("base Conway withdrawal tx decodes");
-    let before_order: Vec<String> = base_tx
-        .withdrawals_sorted_set()
-        .into_iter()
-        .map(|(raw, _)| label(raw))
-        .collect();
-
     let merged_tx = MultiEraTx::decode_for_era(Era::Conway, &tx_cbor)
         .expect("merged Conway withdrawal tx decodes");
     let merged_withdrawals = merged_tx.withdrawals();
@@ -462,11 +453,6 @@ pub fn check_reward_order() -> RewardOrderCheck {
     merged_accounts.sort_by(|a, b| pallas_traverse::withdrawals::cmp_reward_accounts(a, b));
     let merged_order: Vec<String> = merged_accounts.into_iter().map(label).collect();
 
-    let before_matched = before_order
-        .iter()
-        .zip(&expected_order)
-        .filter(|(a, b)| a == b)
-        .count();
     let merged_matched = merged_order
         .iter()
         .zip(&expected_order)
@@ -475,11 +461,11 @@ pub fn check_reward_order() -> RewardOrderCheck {
 
     RewardOrderCheck {
         accounts_total: expected_order.len(),
-        before_matched,
         merged_matched,
         expected_order,
-        before_order,
         merged_order,
+        before_status: "pallas_validate::phase2::script_context::sort_reward_accounts already ordered reward accounts like the ledger behind the phase2 feature and panicked on bytes that are not a reward account.",
+        sorted_set_note: "MultiEraTx::withdrawals_sorted_set still sorts by raw bytes at both revisions.",
     }
 }
 
@@ -542,6 +528,10 @@ mod tests {
     fn dijkstra_params_check_holds_pv12_and_reports_unsupported_era() {
         let checks = run();
         let p = &checks.dijkstra_params;
+        assert_eq!(
+            p.type_name,
+            "MultiEraProtocolParameters::Dijkstra(DijkstraProtParams)"
+        );
         assert_eq!(p.protocol_version, 12);
         assert_eq!(p.leios_committee_size, 900);
         assert_eq!(p.dijkstra_tx_outcome, "UnsupportedEra");
@@ -550,15 +540,15 @@ mod tests {
     }
 
     #[test]
-    fn reward_order_check_compares_before_byte_order_with_merged_ledger_order() {
+    fn reward_order_check_orders_accounts_with_cmp_reward_accounts() {
         let checks = run();
         let r = &checks.reward_order;
         assert_eq!(r.accounts_total, 4);
-        assert_eq!(r.before_matched, 0);
         assert_eq!(r.merged_matched, 4);
         assert_eq!(r.merged_order, r.expected_order);
-        assert_ne!(r.before_order, r.expected_order);
-        assert!(r.before_order[0].starts_with("testnet key"));
         assert!(r.merged_order[0].starts_with("testnet script"));
+        assert!(r.before_status.contains("sort_reward_accounts"));
+        assert!(r.before_status.contains("phase2"));
+        assert!(r.sorted_set_note.contains("withdrawals_sorted_set"));
     }
 }

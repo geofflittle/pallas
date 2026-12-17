@@ -501,14 +501,18 @@ pub fn merged_cards(
             },
             now: CardReading {
                 value: if params_ok {
-                    "DijkstraProtParams".to_string()
+                    "Dijkstra too".to_string()
                 } else {
                     "Check failed".to_string()
                 },
-                note: Some(format!(
-                    "PV {}, returns {}",
-                    p.protocol_version, p.dijkstra_tx_outcome
-                )),
+                note: Some(if params_ok {
+                    "held, not yet validated".to_string()
+                } else {
+                    format!(
+                        "PV {}, returns {}",
+                        p.protocol_version, p.dijkstra_tx_outcome
+                    )
+                }),
                 tone: if params_ok {
                     CardTone::Pass
                 } else {
@@ -526,19 +530,15 @@ pub fn merged_cards(
         let r = &startup.reward_order;
         CapabilityCard {
             number: 10,
-            capability: "Order raw reward accounts as cardano-ledger does for withdrawal redeemers.",
+            capability: "Order reward accounts as the ledger does, in any build.",
             before: CardReading {
-                value: format!("{} of {} match", r.before_matched, r.accounts_total),
-                note: Some("byte order, key before script".to_string()),
-                tone: if r.before_matched == r.accounts_total {
-                    CardTone::Pass
-                } else {
-                    CardTone::Fail
-                },
+                value: "Only with phase2".to_string(),
+                note: Some("and it panics on other bytes".to_string()),
+                tone: CardTone::Fail,
             },
             now: CardReading {
-                value: format!("{} of {} match", r.merged_matched, r.accounts_total),
-                note: Some("network, script before key".to_string()),
+                value: format!("{} of {} in order", r.merged_matched, r.accounts_total),
+                note: Some("in pallas-traverse, no feature needed".to_string()),
                 tone: if r.merged_matched == r.accounts_total {
                     CardTone::Pass
                 } else {
@@ -691,10 +691,26 @@ mod tests {
         );
         assert_eq!(cards[7].now.value, "2 of 2 mapped");
         assert_eq!(cards[8].before.value, "Up to Conway");
-        assert_eq!(cards[8].now.value, "DijkstraProtParams");
+        assert_eq!(cards[8].now.value, "Dijkstra too");
+        assert_eq!(
+            cards[8].now.note.as_deref(),
+            Some("held, not yet validated")
+        );
         assert_eq!(cards[8].provenance, "run at startup");
-        assert_eq!(cards[9].before.value, "0 of 4 match");
-        assert_eq!(cards[9].now.value, "4 of 4 match");
+        assert_eq!(
+            cards[9].capability,
+            "Order reward accounts as the ledger does, in any build."
+        );
+        assert_eq!(cards[9].before.value, "Only with phase2");
+        assert_eq!(
+            cards[9].before.note.as_deref(),
+            Some("and it panics on other bytes")
+        );
+        assert_eq!(cards[9].now.value, "4 of 4 in order");
+        assert_eq!(
+            cards[9].now.note.as_deref(),
+            Some("in pallas-traverse, no feature needed")
+        );
         assert_eq!(cards[9].provenance, "run at startup");
     }
 
