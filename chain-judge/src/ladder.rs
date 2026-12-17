@@ -37,7 +37,7 @@ pub struct Step {
 }
 
 /// One count at the head below a PR and at the PR's head, and whether the two differ.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Measure {
     pub name: &'static str,
     pub below: Cell,

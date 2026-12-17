@@ -43,9 +43,19 @@
   .pair .absent { font-family: system-ui, -apple-system, sans-serif; font-style: italic; color: var(--muted); }
   .pair .cause { font-size: 13px; color: var(--ink); margin-top: 4px; }
   .pair.folded .v { max-height: 8.4em; overflow: hidden; }
-  .step td, .step th { font-size: 14px; padding: 4px 8px; }
-  .step tr.differs td { background: #eef6ee; font-weight: 600; }
-  .step .absent { font-style: italic; color: var(--muted); font-weight: 400; }
+  .pr-list { display: flex; flex-direction: column; gap: 8px; }
+  .pr-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: #fff; }
+  .pr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 15px; }
+  .pr-num { font-weight: 600; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+  .badge.merged { background: #e5f3ea; color: var(--pass); }
+  .badge.open { background: #fbf1dc; color: var(--wait); }
+  .pr-summary { margin-top: 4px; font-size: 14px; }
+  .pr-recorded { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .pr-recorded table { margin-top: 4px; }
+  .pr-recorded td, .pr-recorded th { font-size: 13px; padding: 3px 6px; }
+  .pr-recorded tr.differs td { background: #eef6ee; font-weight: 600; color: var(--ink); }
+  .pr-recorded .absent { font-style: italic; color: var(--muted); font-weight: 400; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
@@ -81,9 +91,9 @@
   </table>
   <p class="note">Live counts cover every block so far, and each recorded count states its run.</p>
 
-  <h2>What each PR adds</h2>
-  <p class="note">Each box compares a PR's head with the head below it, in one recorded run.</p>
-  <div id="ladder"></div>
+  <h2 id="prs-section">Last seven days in txpipe/pallas</h2>
+  <p class="note">Ten merged PRs and four open PRs, with links to their live sections below.</p>
+  <div id="prs" class="pr-list"></div>
 
   <h2>Live feed</h2>
   <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
@@ -226,20 +236,41 @@
     return [el("div", { className: "cause" }, linked(c.sentence, c.pr))];
   }
 
-  function stepCount(c) {
+  function prCount(c) {
     if (c.kind === "not_available") return el("td", {}, [el("span", { className: "absent", textContent: c.reason })]);
     return el("td", { className: "count " + (c.pass === c.of ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() });
   }
 
-  function step(s) {
-    const rows = s.measures.map((m) => el("tr", { className: m.differs ? "differs" : "" }, [el("td", { textContent: m.name }), stepCount(m.below), stepCount(m.at)]));
-    const head = el("tr", {}, [el("th", {}, []), el("th", { textContent: "Below: " + s.below_revision }), el("th", { textContent: "At: " + s.revision })]);
-    return el("div", { className: "pair step" }, [
-      el("div", { className: "pair-head" }, [el("span", {}, [prLink(s.pr), " at " + s.revision])]),
-      el("div", { className: "cause" }, linked(s.adds, s.pr)),
-      el("table", {}, [el("thead", {}, [head]), el("tbody", {}, rows)]),
-      el("div", { className: "who", textContent: "Recorded over the chain and the generated values on " + s.date + "." }),
-    ]);
+  function prCard(p) {
+    const head = [
+      el("span", { className: "pr-num" }, [prLink(p.number)]),
+      el("span", { className: "badge " + p.state, textContent: p.detail }),
+    ];
+    if (p.section !== null) {
+      head.push(el("a", { href: p.section, textContent: "see live result" }));
+    }
+    const parts = [
+      el("div", { className: "pr-head" }, head),
+      el("div", { className: "pr-summary", textContent: p.summary }),
+    ];
+    if (p.recorded !== null) {
+      const r = p.recorded;
+      const rows = r.measures.map((m) => el("tr", { className: m.differs ? "differs" : "" }, [
+        el("td", { textContent: m.name }),
+        prCount(m.below),
+        prCount(m.at),
+      ]));
+      const th = el("tr", {}, [
+        el("th", { textContent: "Measure" }),
+        el("th", { textContent: "Below (" + r.below_revision + ")" }),
+        el("th", { textContent: "At #" + p.number + " (" + r.revision + ")" }),
+      ]);
+      parts.push(el("div", { className: "pr-recorded" }, [
+        el("div", { textContent: "Recorded on " + r.date + " at pallas " + r.revision + ":" }),
+        el("table", {}, [el("thead", {}, [th]), el("tbody", {}, rows)]),
+      ]));
+    }
+    return el("div", { className: "pr-item" }, parts);
   }
 
   function pair(title, titleClass, same, lines, comparison) {
@@ -369,7 +400,7 @@
         cell(r.open_pr),
         pr(r.pr),
       ])));
-    document.getElementById("ladder").replaceChildren(...v.ladder.map(step));
+    document.getElementById("prs").replaceChildren(...v.prs.map(prCard));
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

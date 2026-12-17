@@ -1,0 +1,253 @@
+//! The 14 txpipe/pallas pull requests merged or open for Dijkstra and Leios, with recorded 12/10 counts where they still apply.
+
+use std::sync::LazyLock;
+
+use serde::Serialize;
+
+use crate::ladder::{LADDER, Measure};
+
+/// Whether a pull request is merged on upstream `dijkstra` or still open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrState {
+    Merged,
+    Open,
+}
+
+/// Counts recorded on 2026-12-10 at one pull request's head beside the head below it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PrRecorded {
+    pub revision: String,
+    pub below_revision: String,
+    pub date: String,
+    pub measures: Vec<Measure>,
+}
+
+/// One pull request in the seven day summary.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PrItem {
+    pub number: u32,
+    pub state: PrState,
+    pub detail: &'static str,
+    pub summary: &'static str,
+    pub section: Option<&'static str>,
+    pub recorded: Option<PrRecorded>,
+}
+
+/// The 14 pull requests, merged since 12/10 first and open after.
+pub static PRS: LazyLock<Vec<PrItem>> = LazyLock::new(list);
+
+/// Builds the 14 pull requests with the 12/10 recorded counts for #914, #911, #875 and #915.
+pub fn list() -> Vec<PrItem> {
+    let entries: [(u32, PrState, &str, &str, Option<&str>); 14] = [
+        (
+            914,
+            PrState::Merged,
+            "merged 2026-12-10",
+            "Reads Dijkstra header version info, endorser announcements and all parameter update keys.",
+            Some("#feed"),
+        ),
+        (
+            911,
+            PrState::Merged,
+            "merged 2026-12-14",
+            "Hashes each Dijkstra block to match the previous block hash in the next header.",
+            Some("#scoreboard"),
+        ),
+        (
+            873,
+            PrState::Merged,
+            "merged 2026-12-15",
+            "Preserves Plutus V4 and every other cost model across genesis loading and node queries.",
+            None,
+        ),
+        (
+            875,
+            PrState::Merged,
+            "merged 2026-12-15",
+            "Decodes indefinite length Dijkstra arrays and chunked inline datums or reference scripts.",
+            Some("#generated"),
+        ),
+        (
+            919,
+            PrState::Merged,
+            "merged 2026-12-15",
+            "Queries all 54 Dijkstra protocol parameters and Plutus V4 cost models from a node.",
+            None,
+        ),
+        (
+            876,
+            PrState::Merged,
+            "merged 2026-12-15",
+            "Speaks the current LeiosFetch wire format to fetch endorser blocks and their transactions.",
+            None,
+        ),
+        (
+            915,
+            PrState::Merged,
+            "merged 2026-12-15",
+            "Reads Dijkstra transaction body fields and top level datums for nested sub transactions.",
+            Some("#feed"),
+        ),
+        (
+            920,
+            PrState::Merged,
+            "merged 2026-12-16",
+            "Queries Dijkstra UTxOs from a node, including Plutus V4 and guard reference scripts.",
+            None,
+        ),
+        (
+            924,
+            PrState::Merged,
+            "merged 2026-12-16",
+            "Maps Dijkstra governance actions and shared parameter updates in UTxO RPC v1alpha and v1beta.",
+            None,
+        ),
+        (
+            918,
+            PrState::Merged,
+            "merged 2026-12-16",
+            "Starts Leios examples at the relay tip and fetches every offered endorser block transaction.",
+            None,
+        ),
+        (
+            835,
+            PrState::Open,
+            "open, from October",
+            "Maps Dijkstra blocks, Leios certificates, guards and sub transactions onto UTxO RPC v1.",
+            Some("#scoreboard"),
+        ),
+        (
+            922,
+            PrState::Open,
+            "open",
+            "Orders raw reward accounts as cardano-ledger does for script withdrawal redeemer indexes.",
+            None,
+        ),
+        (
+            923,
+            PrState::Open,
+            "open",
+            "Holds Dijkstra, Leios and Peras protocol parameters in pallas-validate under the unstable feature.",
+            None,
+        ),
+        (
+            937,
+            PrState::Open,
+            "open",
+            "Builds transactions with map encoded redeemers accepted from protocol version 12 onward.",
+            None,
+        ),
+    ];
+
+    entries
+        .into_iter()
+        .map(|(number, state, detail, summary, section)| {
+            let recorded = matches!(number, 914 | 911 | 875 | 915)
+                .then(|| recorded_for(number))
+                .flatten();
+            PrItem {
+                number,
+                state,
+                detail,
+                summary,
+                section,
+                recorded,
+            }
+        })
+        .collect()
+}
+
+/// The differing counts recorded on 2026-12-10 for one PR of the original ladder.
+fn recorded_for(pr: u32) -> Option<PrRecorded> {
+    let step = LADDER.iter().find(|s| s.pr == pr)?;
+    let measures: Vec<Measure> = step
+        .measures
+        .iter()
+        .filter(|m| m.differs)
+        .cloned()
+        .collect();
+    Some(PrRecorded {
+        revision: step.revision.clone(),
+        below_revision: step.below_revision.clone(),
+        date: step.date.clone(),
+        measures,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::view::tests::short_sentence;
+
+    #[test]
+    fn lists_all_fourteen_prs_with_expected_states() {
+        let items = list();
+        assert_eq!(items.len(), 14);
+        let merged: BTreeSet<u32> = items
+            .iter()
+            .filter(|p| p.state == PrState::Merged)
+            .map(|p| p.number)
+            .collect();
+        let open: BTreeSet<u32> = items
+            .iter()
+            .filter(|p| p.state == PrState::Open)
+            .map(|p| p.number)
+            .collect();
+        assert_eq!(
+            merged,
+            BTreeSet::from([873, 875, 876, 911, 914, 915, 918, 919, 920, 924])
+        );
+        assert_eq!(open, BTreeSet::from([835, 922, 923, 937]));
+    }
+
+    #[test]
+    fn every_pr_summary_is_one_short_sentence() {
+        let items = list();
+        assert_eq!(items.len(), 14);
+        for item in &items {
+            assert!(
+                short_sentence(item.summary),
+                "#{}: {}",
+                item.number,
+                item.summary
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_recorded_counts_for_the_four_ladder_prs_only() {
+        let items = list();
+        let recorded: BTreeSet<u32> = items
+            .iter()
+            .filter(|p| p.recorded.is_some())
+            .map(|p| p.number)
+            .collect();
+        assert_eq!(recorded, BTreeSet::from([914, 911, 875, 915]));
+        for item in items.iter().filter(|p| p.recorded.is_some()) {
+            let rec = item.recorded.as_ref().unwrap();
+            assert_eq!(rec.date, "2026-12-10");
+            assert!(!rec.measures.is_empty());
+            assert!(rec.measures.iter().all(|m| m.differs));
+        }
+    }
+
+    #[test]
+    fn every_pr_section_link_targets_an_element_on_the_page() {
+        let page = include_str!("../page/index.html");
+        let items = list();
+        assert!(items.iter().any(|p| p.section.is_some()));
+        for item in &items {
+            if let Some(section) = item.section {
+                let id = section.strip_prefix('#').expect("anchor starts with #");
+                assert!(
+                    page.contains(&format!("id=\"{id}\"")),
+                    "missing id=\"{id}\" for #{}",
+                    item.number
+                );
+            }
+        }
+    }
+}

@@ -6,7 +6,7 @@ use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
 use crate::generated::GENERATED;
 use crate::judge::Judgement;
-use crate::ladder::{LADDER, Step};
+use crate::prs::{PRS, PrItem};
 
 /// The merged upstream pallas revision the manifest pins.
 pub const MERGED_REVISION: &str = "e5714a924";
@@ -35,8 +35,7 @@ pub struct View {
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
-    pub prs: Vec<u32>,
-    pub ladder: &'static [Step],
+    pub prs: &'static [PrItem],
     pub feed: Vec<FeedRow>,
 }
 
@@ -52,7 +51,7 @@ pub struct Row {
 }
 
 /// A scoreboard count, live from the followed chain or recorded from a named run, or the reason there is none.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Cell {
     Live {
@@ -153,8 +152,7 @@ pub fn view(followed: &Followed, relay: &str) -> View {
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
         scoreboard,
-        prs: LADDER.iter().map(|s| s.pr).collect(),
-        ladder: &LADDER,
+        prs: &PRS,
         feed,
     }
 }
@@ -197,7 +195,7 @@ pub(crate) mod tests {
         assert_eq!(v["at_tip"], json!(true));
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
-        assert!(v["prs"].is_array());
+        assert_eq!(v["prs"].as_array().unwrap().len(), 14);
     }
 
     #[test]
