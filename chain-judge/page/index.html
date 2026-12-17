@@ -35,6 +35,8 @@
   .pr-compact li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid #edf0f3; }
   .pr-compact .pr-title { flex: 1 1 320px; }
   .pr-compact .pr-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pr-roles { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .pr-roles li { margin: 2px 0; }
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -139,6 +141,11 @@
   <section id="leios">
     <h2>Leios endorser blocks</h2>
     <p class="note">Fetches the newest offered endorser block and its transactions from the relay.</p>
+    <ul class="pr-roles">
+      <li><a href="https://github.com/txpipe/pallas/pull/921">#921</a> (txpipe) added node-to-node version 16 and gated the Leios protocols on it.</li>
+      <li><a href="https://github.com/txpipe/pallas/pull/876">#876</a> updated LeiosFetch messages to match what current Leios nodes send.</li>
+      <li><a href="https://github.com/txpipe/pallas/pull/918">#918</a> made the Leios examples start at tip and fetch every offered transaction.</li>
+    </ul>
     <div id="leios-body">Waiting for the relay to offer an endorser block.</div>
   </section>
 
@@ -334,7 +341,10 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       }
       return el("div", { className: "cap-side" }, parts);
     };
-    const prNodes = card.prs.flatMap((n, idx) => (idx === 0 ? [prLink(n)] : [", ", prLink(n)]));
+    const prNodes = card.prs.flatMap((p, idx) => {
+      const nodes = p.by ? [prLink(p.number), " (" + p.by + ")"] : [prLink(p.number)];
+      return idx === 0 ? nodes : [", ", ...nodes];
+    });
     const badgeCls = card.merged ? "badge merged" : "badge open";
     const metaLeft = [
       el("span", { className: "pr-num" }, prNodes),
@@ -600,7 +610,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     if (!l) return;
     const parts = [];
     if (l.peer_version !== null) {
-      parts.push(el("div", { className: "note", textContent: "Negotiated node-to-node version " + l.peer_version + " with merged pallas-network2 (#876, #918)." }));
+      parts.push(el("div", { className: "note", textContent: "Negotiated node-to-node version " + l.peer_version + " with merged pallas-network2." }));
     }
     if (l.error !== null) {
       parts.push(el("div", { className: "error", textContent: "Leios error (retried): " + l.error }));

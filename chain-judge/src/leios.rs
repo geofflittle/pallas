@@ -345,16 +345,16 @@ impl BeforeLeiosTracker {
                 };
                 let probe = match self.negotiated_version {
                     Some(v) => BeforeLeiosProbe {
-                        headline: format!("Disconnected on v{v}"),
+                        headline: "No endorser block".to_string(),
                         detail: format!(
-                            "Negotiated node-to-node v{v} (1cc2fe8ba proposes up to v15) and peer {reason_word} before delivering an endorser block."
+                            "Negotiated node-to-node version {v} (1cc2fe8ba offers up to version 15, Leios needs 16) and peer {reason_word} before delivering an endorser block."
                         ),
                         negotiated_version: Some(v),
                     },
                     None => BeforeLeiosProbe {
-                        headline: "No version agreed".to_string(),
+                        headline: "No endorser block".to_string(),
                         detail: format!(
-                            "Connection {reason_word} during handshake (1cc2fe8ba proposes up to v15)."
+                            "Connection {reason_word} during handshake (1cc2fe8ba offers up to version 15, Leios needs 16)."
                         ),
                         negotiated_version: None,
                     },
@@ -369,17 +369,17 @@ impl BeforeLeiosTracker {
     pub fn on_timeout(&self) -> BeforeLeiosProbe {
         match self.negotiated_version {
             Some(v) => BeforeLeiosProbe {
-                headline: format!("No endorser block on v{v}"),
+                headline: "No endorser block".to_string(),
                 detail: format!(
-                    "Negotiated node-to-node v{v} (1cc2fe8ba proposes up to v15), no endorser block arrived within {} s.",
+                    "Negotiated node-to-node version {v} (1cc2fe8ba offers up to version 15, Leios needs 16), no endorser block arrived within {} s.",
                     BEFORE_PROBE_TIMEOUT.as_secs()
                 ),
                 negotiated_version: Some(v),
             },
             None => BeforeLeiosProbe {
-                headline: "No version agreed".to_string(),
+                headline: "No endorser block".to_string(),
                 detail: format!(
-                    "Handshake did not complete within {} s (1cc2fe8ba proposes up to v15).",
+                    "Handshake did not complete within {} s (1cc2fe8ba offers up to version 15, Leios needs 16).",
                     BEFORE_PROBE_TIMEOUT.as_secs()
                 ),
                 negotiated_version: None,
@@ -613,6 +613,23 @@ mod tests {
     }
 
     #[test]
+    fn leios_detail_section_attributes_each_pr_in_one_sentence() {
+        let page = include_str!("../page/index.html");
+        let section = page
+            .split("<section id=\"leios\">")
+            .nth(1)
+            .and_then(|s| s.split("</section>").next())
+            .expect("leios section present");
+        for needle in ["#921", "txpipe", "#876", "#918"] {
+            assert!(section.contains(needle), "missing {needle} in {section}");
+        }
+        assert!(
+            !page.contains("with merged pallas-network2 (#876, #918)"),
+            "version 16 line must not credit only #876 and #918"
+        );
+    }
+
+    #[test]
     fn before_leios_probe_summarizes_disconnect_and_hash_mismatch() {
         let mut tracker = BeforeLeiosTracker::default();
         let pid = base_pallas_network2::PeerId {
@@ -644,7 +661,10 @@ mod tests {
         );
         let done = done.expect("disconnect ends the before probe");
         assert_eq!(done.negotiated_version, Some(15));
-        assert!(done.headline.contains("15"), "{}", done.headline);
+        assert_eq!(done.headline, "No endorser block");
+        assert!(done.detail.contains("version 15"), "{}", done.detail);
+        assert!(done.detail.contains("Leios needs 16"), "{}", done.detail);
+        assert_eq!(tracker.on_timeout().headline, "No endorser block");
 
         let base_pallas_network2::protocol::leiosfetch::Message::Block(eb) =
             base_pallas_codec::minicbor::decode(W49_BLOCK).unwrap()

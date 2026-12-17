@@ -30,6 +30,29 @@ pub struct CardReading {
     pub tone: CardTone,
 }
 
+/// One pull request link on a capability card, optionally labelled by outside author.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CardPr {
+    pub number: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<&'static str>,
+}
+
+impl CardPr {
+    /// A pull request from our work.
+    pub const fn ours(number: u32) -> Self {
+        Self { number, by: None }
+    }
+
+    /// A pull request authored by txpipe.
+    pub const fn txpipe(number: u32) -> Self {
+        Self {
+            number,
+            by: Some("txpipe"),
+        }
+    }
+}
+
 /// One numbered capability card shown in "New since 12/10" or "In review".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CapabilityCard {
@@ -37,7 +60,7 @@ pub struct CapabilityCard {
     pub capability: &'static str,
     pub before: CardReading,
     pub now: CardReading,
-    pub prs: Vec<u32>,
+    pub prs: Vec<CardPr>,
     pub provenance: String,
     pub section: Option<&'static str>,
     pub merged: bool,
@@ -146,7 +169,7 @@ pub fn merged_cards(
             capability: "Compute the right hash of a Dijkstra block.",
             before,
             now,
-            prs: vec![911],
+            prs: vec![CardPr::ours(911)],
             provenance: "live, Dijkstra blocks only".to_string(),
             section: Some("#scoreboard-section"),
             merged: true,
@@ -172,7 +195,7 @@ pub fn merged_cards(
                 note: Some(format!("headers, {} generated", recorded_pair(gen_at))),
                 tone: CardTone::Pass,
             },
-            prs: vec![914],
+            prs: vec![CardPr::ours(914)],
             provenance: format!("recorded {}", step.date),
             section: Some("#generated"),
             merged: true,
@@ -208,7 +231,7 @@ pub fn merged_cards(
                     CardTone::Fail
                 },
             },
-            prs: vec![875],
+            prs: vec![CardPr::ours(875)],
             provenance: format!("recorded {}", step.date),
             section: Some("#generated"),
             merged: true,
@@ -306,7 +329,7 @@ pub fn merged_cards(
             capability: "Read all Dijkstra protocol parameters from a node.",
             before,
             now,
-            prs: vec![919, 873],
+            prs: vec![CardPr::ours(919), CardPr::ours(873)],
             provenance,
             section: Some("#node"),
             merged: true,
@@ -341,7 +364,7 @@ pub fn merged_cards(
                     CardTone::Fail
                 },
             },
-            prs: vec![920],
+            prs: vec![CardPr::ours(920)],
             provenance: "run at startup".to_string(),
             section: Some("#node"),
             merged: true,
@@ -352,15 +375,17 @@ pub fn merged_cards(
         let before = match &leios.before_probe {
             None => CardReading {
                 value: "Probing relay".to_string(),
-                note: Some("1cc2fe8ba pallas-network2".to_string()),
+                note: Some("offers version 15, Leios needs 16".to_string()),
                 tone: CardTone::Wait,
             },
             Some(p) => CardReading {
                 value: p.headline.clone(),
-                note: Some(match p.negotiated_version {
-                    Some(v) => format!("1cc2fe8ba negotiated v{v}"),
-                    None => "1cc2fe8ba proposes up to v15".to_string(),
-                }),
+                note: if p.headline == "Fetched endorser block" {
+                    p.negotiated_version
+                        .map(|v| format!("negotiated version {v}"))
+                } else {
+                    Some("offers version 15, Leios needs 16".to_string())
+                },
                 tone: if p.headline == "Fetched endorser block" {
                     CardTone::Pass
                 } else {
@@ -400,7 +425,7 @@ pub fn merged_cards(
             capability: "Fetch Leios endorser blocks and their transactions.",
             before,
             now,
-            prs: vec![876, 918],
+            prs: vec![CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
             provenance: "live".to_string(),
             section: Some("#leios"),
             merged: true,
@@ -422,7 +447,7 @@ pub fn merged_cards(
                 note: Some("txs holding body fields".to_string()),
                 tone: CardTone::Pass,
             },
-            prs: vec![915],
+            prs: vec![CardPr::ours(915)],
             provenance: format!("recorded {}", step.date),
             section: Some("#merged-prs"),
             merged: true,
@@ -454,7 +479,7 @@ pub fn merged_cards(
                     CardTone::Fail
                 },
             },
-            prs: vec![924],
+            prs: vec![CardPr::ours(924)],
             provenance: "run at startup".to_string(),
             section: Some("#merged-prs"),
             merged: true,
@@ -487,7 +512,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
                 CardTone::Wait
             },
         },
-        prs: vec![835],
+        prs: vec![CardPr::ours(835)],
         provenance: "not merged, live".to_string(),
         section: Some("#in-review-v1"),
         merged: false,
@@ -506,7 +531,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
             note: Some("accepted in PV 12, not submitted".to_string()),
             tone: CardTone::Pass,
         },
-        prs: vec![937],
+        prs: vec![CardPr::ours(937)],
         provenance: "not merged, run at startup".to_string(),
         section: Some("#txbuilder"),
         merged: false,
@@ -525,7 +550,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
             note: Some("script before key, no panic".to_string()),
             tone: CardTone::Pass,
         },
-        prs: vec![922],
+        prs: vec![CardPr::ours(922)],
         provenance: "not merged, source verified".to_string(),
         section: None,
         merged: false,
@@ -544,7 +569,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
             note: Some("unstable, returns UnsupportedEra".to_string()),
             tone: CardTone::Pass,
         },
-        prs: vec![923],
+        prs: vec![CardPr::ours(923)],
         provenance: "not merged, source verified".to_string(),
         section: None,
         merged: false,
@@ -585,18 +610,18 @@ mod tests {
         assert_eq!(cards.len(), 8);
         let nums: Vec<usize> = cards.iter().map(|c| c.number).collect();
         assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 8]);
-        let prs: Vec<&[u32]> = cards.iter().map(|c| c.prs.as_slice()).collect();
+        let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
         assert_eq!(
             prs,
             vec![
-                &[911][..],
-                &[914],
-                &[875],
-                &[919, 873],
-                &[920],
-                &[876, 918],
-                &[915],
-                &[924],
+                &[CardPr::ours(911)][..],
+                &[CardPr::ours(914)],
+                &[CardPr::ours(875)],
+                &[CardPr::ours(919), CardPr::ours(873)],
+                &[CardPr::ours(920)],
+                &[CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
+                &[CardPr::ours(915)],
+                &[CardPr::ours(924)],
             ]
         );
         for card in &cards {
@@ -682,7 +707,7 @@ mod tests {
             }),
             error: None,
             before_probe: Some(BeforeLeiosProbe {
-                headline: "Disconnected on v15".to_string(),
+                headline: "No endorser block".to_string(),
                 detail: "peer closed".to_string(),
                 negotiated_version: Some(15),
             }),
@@ -693,7 +718,11 @@ mod tests {
         assert_eq!(cards[3].before.note.as_deref(), Some("Plutus V4 unnamed"));
         assert_eq!(cards[3].now.value, "54 of 54");
         assert_eq!(cards[3].now.note.as_deref(), Some("Plutus V4 named"));
-        assert_eq!(cards[5].before.value, "Disconnected on v15");
+        assert_eq!(cards[5].before.value, "No endorser block");
+        assert_eq!(
+            cards[5].before.note.as_deref(),
+            Some("offers version 15, Leios needs 16")
+        );
         assert_eq!(cards[5].now.value, "42 of 42 txs");
     }
 
@@ -703,8 +732,16 @@ mod tests {
         let txbuilder = crate::txbuilder::build_comparison();
         let cards = review_cards(&counts, &txbuilder);
         assert_eq!(cards.len(), 4);
-        let prs: Vec<&[u32]> = cards.iter().map(|c| c.prs.as_slice()).collect();
-        assert_eq!(prs, vec![&[835][..], &[937], &[922], &[923]]);
+        let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
+        assert_eq!(
+            prs,
+            vec![
+                &[CardPr::ours(835)][..],
+                &[CardPr::ours(937)],
+                &[CardPr::ours(922)],
+                &[CardPr::ours(923)],
+            ]
+        );
         for card in &cards {
             assert!(!card.merged);
             assert!(
