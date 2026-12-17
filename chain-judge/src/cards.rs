@@ -1,4 +1,4 @@
-//! Numbered capability cards for "New since 12/10" (10 merged) and "In review" (3 open PRs).
+//! Numbered capability cards for merged Dijkstra work (11 cards) and "In review" (3 open PRs).
 
 use serde::Serialize;
 
@@ -8,9 +8,32 @@ use crate::generated::GENERATED;
 use crate::ladder::{LADDER, Step};
 use crate::leios::LeiosState;
 use crate::node::{NodeState, QueryOutcome};
-use crate::startup_checks::StartupChecks;
+use crate::startup_checks::{MempoolRoundTripOutcome, StartupChecks};
 use crate::txbuilder::TxBuilderComparison;
-use crate::view::Cell;
+use crate::view::{BASE_REVISION, Cell, MERGED_REVISION};
+
+/// One recorded full testnet chain block hash run over Dijkstra blocks that have a next block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FullChainHashRun {
+    pub date: &'static str,
+    pub revision: &'static str,
+    pub base_revision: &'static str,
+    pub run: &'static str,
+    pub dijkstra_checked: usize,
+    pub before_linked: usize,
+    pub merged_linked: usize,
+}
+
+/// Full Musashi testnet chain result read at tip on 2026-12-17 at pallas 36bd77d15 against 1cc2fe8ba.
+pub const FULL_CHAIN_HASH_RUN: FullChainHashRun = FullChainHashRun {
+    date: "2026-12-17",
+    revision: MERGED_REVISION,
+    base_revision: BASE_REVISION,
+    run: "Musashi testnet from origin to height 60,379 (slot 1,262,757), excluding tip block with no successor",
+    dijkstra_checked: 50_652,
+    before_linked: 0,
+    merged_linked: 50_652,
+};
 
 /// Visual tone for one side of a capability card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -117,63 +140,46 @@ fn recorded_pair(cell: &Cell) -> String {
     }
 }
 
-/// Builds the ten merged capability cards for "New since 12/10".
+/// Builds the eleven merged Dijkstra capability cards.
 pub fn merged_cards(
-    counts: &Counts,
     node: &NodeState,
     leios: &LeiosState,
     startup: &StartupChecks,
 ) -> Vec<CapabilityCard> {
     let card1 = {
-        let (before, now) = if counts.dijkstra_blocks == 0 {
-            let wait = CardReading {
-                value: "0 blocks".to_string(),
-                note: Some("waiting for Dijkstra block".to_string()),
-                tone: CardTone::Wait,
-            };
-            (wait.clone(), wait)
-        } else {
-            let expected = counts
-                .dijkstra_blocks
-                .saturating_sub(counts.dijkstra_waiting);
-            let wait_note = (counts.dijkstra_waiting > 0)
-                .then(|| format!("{} waiting for next block", counts.dijkstra_waiting));
-            let before = CardReading {
-                value: format!(
-                    "{} of {}",
-                    fmt_num(counts.dijkstra_base_linked),
-                    fmt_num(counts.dijkstra_blocks)
-                ),
-                note: wait_note.clone(),
-                tone: if counts.dijkstra_base_linked == expected {
-                    CardTone::Pass
-                } else {
-                    CardTone::Fail
-                },
-            };
-            let now = CardReading {
-                value: format!(
-                    "{} of {}",
-                    fmt_num(counts.dijkstra_linked),
-                    fmt_num(counts.dijkstra_blocks)
-                ),
-                note: wait_note,
-                tone: if counts.dijkstra_linked == expected {
-                    CardTone::Pass
-                } else {
-                    CardTone::Fail
-                },
-            };
-            (before, now)
-        };
+        let r = FULL_CHAIN_HASH_RUN;
         CapabilityCard {
             number: 1,
             capability: "Compute the right hash of a Dijkstra block.",
             before_label: None,
-            before,
-            now,
+            before: CardReading {
+                value: format!(
+                    "{} of {}",
+                    fmt_num(r.before_linked),
+                    fmt_num(r.dijkstra_checked)
+                ),
+                note: Some("all Dijkstra hashes wrong".to_string()),
+                tone: if r.before_linked == r.dijkstra_checked {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            now: CardReading {
+                value: format!(
+                    "{} of {}",
+                    fmt_num(r.merged_linked),
+                    fmt_num(r.dijkstra_checked)
+                ),
+                note: Some("all match next header".to_string()),
+                tone: if r.merged_linked == r.dijkstra_checked {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
             prs: vec![CardPr::ours(911)],
-            provenance: "live, Dijkstra blocks only".to_string(),
+            provenance: format!("full testnet chain, {}", r.date),
             section: Some("#scoreboard-section"),
             merged: true,
         }
@@ -181,33 +187,31 @@ pub fn merged_cards(
 
     let card2 = {
         let (step, hv_below, hv_at) = ladder_measure(914, "Header version");
-        let (_, gen_below, gen_at) = ladder_measure(914, "Generated values");
         CapabilityCard {
             number: 2,
-            capability: "Read a Dijkstra header's version info and the new parameter update keys.",
+            capability: "Read Dijkstra header version info and new parameter update keys.",
             before_label: None,
             before: CardReading {
                 value: match hv_below {
                     Cell::NotAvailable { .. } => "No header version".to_string(),
                     other => recorded_pair(other),
                 },
-                note: Some(format!("{} generated values", recorded_pair(gen_below))),
+                note: None,
                 tone: CardTone::Fail,
             },
             now: CardReading {
                 value: recorded_pair(hv_at),
-                note: Some(format!("headers, {} generated", recorded_pair(gen_at))),
+                note: Some("Dijkstra headers".to_string()),
                 tone: CardTone::Pass,
             },
             prs: vec![CardPr::ours(914)],
-            provenance: format!("recorded {}", step.date),
+            provenance: format!("full testnet chain, {}", step.date),
             section: Some("#generated"),
             merged: true,
         }
     };
 
     let card3 = {
-        let (step, _, _) = ladder_measure(875, "Generated values");
         let pr875_values: Vec<_> = GENERATED
             .values
             .iter()
@@ -224,12 +228,12 @@ pub fn merged_cards(
             before_label: None,
             before: CardReading {
                 value: format!("0 of {}", fmt_num(total)),
-                note: Some("indefinite length arrays, chunked tag 24 bytes".to_string()),
+                note: Some("indefinite lists and chunked bytes".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
                 value: format!("{} of {}", fmt_num(now_pass), fmt_num(total)),
-                note: Some(format!("all {} match cardano-ledger", fmt_num(now_pass))),
+                note: Some("all match cardano-ledger".to_string()),
                 tone: if now_pass == total {
                     CardTone::Pass
                 } else {
@@ -237,7 +241,7 @@ pub fn merged_cards(
                 },
             },
             prs: vec![CardPr::ours(875)],
-            provenance: format!("recorded {}", step.date),
+            provenance: "sample data".to_string(),
             section: Some("#generated"),
             merged: true,
         }
@@ -256,7 +260,7 @@ pub fn merged_cards(
                     note: Some("connect local socket".to_string()),
                     tone: CardTone::Muted,
                 },
-                "live (no socket)".to_string(),
+                "live testnet, no socket".to_string(),
             ),
             NodeState::Connected(snap) => match &snap.pparams {
                 None => (
@@ -270,7 +274,7 @@ pub fn merged_cards(
                         note: None,
                         tone: CardTone::Wait,
                     },
-                    "live".to_string(),
+                    "live testnet".to_string(),
                 ),
                 Some(pp) => {
                     let merged_total = match &pp.merged {
@@ -325,7 +329,7 @@ pub fn merged_cards(
                             tone: CardTone::Fail,
                         },
                     };
-                    (before, now, "live".to_string())
+                    (before, now, "live testnet".to_string())
                 }
             },
         };
@@ -347,7 +351,7 @@ pub fn merged_cards(
         let total = u.cases.len();
         CapabilityCard {
             number: 5,
-            capability: "Read UTxOs that hold Plutus V4 or guard scripts from a node.",
+            capability: "Read UTxOs holding Plutus V4 or guard scripts from a node.",
             before_label: None,
             before: CardReading {
                 value: format!("{} of {}", u.before_decoded, total),
@@ -372,7 +376,7 @@ pub fn merged_cards(
                 },
             },
             prs: vec![CardPr::ours(920)],
-            provenance: "run at startup".to_string(),
+            provenance: "sample data".to_string(),
             section: Some("#node"),
             merged: true,
         }
@@ -403,14 +407,14 @@ pub fn merged_cards(
         let now = match &leios.latest {
             None => CardReading {
                 value: "Waiting for EB".to_string(),
-                note: leios.peer_version.map(|v| format!("n2n v{v}")),
+                note: leios.peer_version.map(|v| format!("version {v}")),
                 tone: CardTone::Wait,
             },
             Some(eb) => match (eb.fetched_txs, eb.decoded_txs) {
                 (Some(fetched), Some(decoded)) => CardReading {
                     value: format!("{} of {} txs", fmt_num(decoded), fmt_num(eb.listed_txs)),
                     note: Some(format!(
-                        "v{}, slot {}",
+                        "version {}, slot {}",
                         leios.peer_version.unwrap_or(16),
                         fmt_u64(eb.slot)
                     )),
@@ -434,7 +438,7 @@ pub fn merged_cards(
             before,
             now,
             prs: vec![CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
-            provenance: "live".to_string(),
+            provenance: "live testnet".to_string(),
             section: Some("#leios"),
             merged: true,
         }
@@ -444,20 +448,20 @@ pub fn merged_cards(
         let (step, tf_below, tf_at) = ladder_measure(915, "Transaction fields");
         CapabilityCard {
             number: 7,
-            capability: "Read eight more Dijkstra transaction fields and top level transaction datums for sub transactions.",
+            capability: "Read Dijkstra transaction fields and top level datums from sub transactions.",
             before_label: None,
             before: CardReading {
                 value: recorded_pair(tf_below),
-                note: Some("keys 7, 11, 21, 22, 24 to 27".to_string()),
+                note: Some("fields and top datums missing".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
                 value: recorded_pair(tf_at),
-                note: Some("txs holding body fields".to_string()),
+                note: Some("transactions read".to_string()),
                 tone: CardTone::Pass,
             },
-            prs: vec![CardPr::ours(915)],
-            provenance: format!("recorded {}", step.date),
+            prs: vec![CardPr::ours(915), CardPr::txpipe(927)],
+            provenance: format!("full testnet chain, {}", step.date),
             section: Some("#merged-prs"),
             merged: true,
         }
@@ -469,11 +473,11 @@ pub fn merged_cards(
             g.gov_action.contains("HardForkInitiation") && g.param_update.contains("Plutus V4");
         CapabilityCard {
             number: 8,
-            capability: "Map Dijkstra governance actions and parameter updates to UTxO RPC.",
+            capability: "Map Dijkstra governance actions and shared parameter updates to UTxO RPC.",
             before_label: None,
             before: CardReading {
                 value: "No Dijkstra method".to_string(),
-                note: Some("Conway types only (1cc2fe8ba)".to_string()),
+                note: Some("Conway types only".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
@@ -482,7 +486,7 @@ pub fn merged_cards(
                 } else {
                     "Mapping failed".to_string()
                 },
-                note: Some("action and V4 update".to_string()),
+                note: Some("whole proposals need #938".to_string()),
                 tone: if mapped_ok {
                     CardTone::Pass
                 } else {
@@ -490,7 +494,7 @@ pub fn merged_cards(
                 },
             },
             prs: vec![CardPr::ours(924)],
-            provenance: "run at startup".to_string(),
+            provenance: "sample data".to_string(),
             section: Some("#merged-prs"),
             merged: true,
         }
@@ -507,7 +511,7 @@ pub fn merged_cards(
             before_label: None,
             before: CardReading {
                 value: "Up to Conway".to_string(),
-                note: Some("no Dijkstra variant (1cc2fe8ba)".to_string()),
+                note: Some("no Dijkstra parameters".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
@@ -520,7 +524,7 @@ pub fn merged_cards(
                     "held, not yet validated".to_string()
                 } else {
                     format!(
-                        "PV {}, returns {}",
+                        "protocol version {}, returns {}",
                         p.protocol_version, p.dijkstra_tx_outcome
                     )
                 }),
@@ -531,7 +535,7 @@ pub fn merged_cards(
                 },
             },
             prs: vec![CardPr::ours(923)],
-            provenance: "run at startup".to_string(),
+            provenance: "sample data".to_string(),
             section: Some("#merged-prs"),
             merged: true,
         }
@@ -545,12 +549,12 @@ pub fn merged_cards(
             before_label: None,
             before: CardReading {
                 value: "Only with phase2".to_string(),
-                note: Some("and it panics on other bytes".to_string()),
+                note: Some("panics on other bytes".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
                 value: format!("{} of {} in order", r.merged_matched, r.accounts_total),
-                note: Some("in pallas-traverse, no feature needed".to_string()),
+                note: Some("no extra feature needed".to_string()),
                 tone: if r.merged_matched == r.accounts_total {
                     CardTone::Pass
                 } else {
@@ -558,14 +562,81 @@ pub fn merged_cards(
                 },
             },
             prs: vec![CardPr::ours(922)],
-            provenance: "run at startup".to_string(),
+            provenance: "sample data".to_string(),
+            section: Some("#merged-prs"),
+            merged: true,
+        }
+    };
+
+    let card11 = {
+        let m = &startup.mempool_roundtrip;
+        let before = match &m.before {
+            MempoolRoundTripOutcome::Encoded {
+                added_validity_flag: true,
+                ..
+            } => CardReading {
+                value: "Adds validity flag".to_string(),
+                note: Some("4 elements, node refuses".to_string()),
+                tone: CardTone::Fail,
+            },
+            MempoolRoundTripOutcome::Encoded {
+                matches_input: true,
+                ..
+            } => CardReading {
+                value: "Bytes unchanged".to_string(),
+                note: Some("3 elements".to_string()),
+                tone: CardTone::Pass,
+            },
+            MempoolRoundTripOutcome::Encoded { bytes_len, .. } => CardReading {
+                value: format!("{} bytes", fmt_num(*bytes_len)),
+                note: Some("bytes differ from input".to_string()),
+                tone: CardTone::Fail,
+            },
+            MempoolRoundTripOutcome::Error { message } => CardReading {
+                value: "Decode error".to_string(),
+                note: Some(message.clone()),
+                tone: CardTone::Fail,
+            },
+        };
+        let now = match &m.merged {
+            MempoolRoundTripOutcome::Encoded {
+                matches_input: true,
+                array_elements,
+                ..
+            } => CardReading {
+                value: "Bytes unchanged".to_string(),
+                note: Some(format!(
+                    "{} elements, no flag added",
+                    array_elements.unwrap_or(m.input_elements)
+                )),
+                tone: CardTone::Pass,
+            },
+            MempoolRoundTripOutcome::Encoded { bytes_len, .. } => CardReading {
+                value: format!("{} bytes", fmt_num(*bytes_len)),
+                note: Some("bytes differ from input".to_string()),
+                tone: CardTone::Fail,
+            },
+            MempoolRoundTripOutcome::Error { message } => CardReading {
+                value: "Decode error".to_string(),
+                note: Some(message.clone()),
+                tone: CardTone::Fail,
+            },
+        };
+        CapabilityCard {
+            number: 11,
+            capability: "Keep a Dijkstra mempool transaction in mempool form when written back.",
+            before_label: None,
+            before,
+            now,
+            prs: vec![CardPr::txpipe(928)],
+            provenance: "sample data".to_string(),
             section: Some("#merged-prs"),
             merged: true,
         }
     };
 
     vec![
-        card1, card2, card3, card4, card5, card6, card7, card8, card9, card10,
+        card1, card2, card3, card4, card5, card6, card7, card8, card9, card10, card11,
     ]
 }
 
@@ -577,7 +648,7 @@ pub fn review_cards(
 ) -> Vec<CapabilityCard> {
     let card1 = CapabilityCard {
         number: 1,
-        capability: "Map Dijkstra blocks, Leios certificates, guards and sub transactions onto the v1 UTxO RPC schema.",
+        capability: "Map Dijkstra blocks, Leios certificates, guards and sub transactions onto UTxO RPC v1.",
         before_label: None,
         before: CardReading {
             value: "No v1 mapper".to_string(),
@@ -598,7 +669,7 @@ pub fn review_cards(
             },
         },
         prs: vec![CardPr::ours(835)],
-        provenance: "not merged, live".to_string(),
+        provenance: "not merged, live testnet".to_string(),
         section: Some("#in-review-v1"),
         merged: false,
     };
@@ -609,16 +680,16 @@ pub fn review_cards(
         before_label: None,
         before: CardReading {
             value: format!("{} only", txbuilder.list_form.encoding),
-            note: Some("rejected in PV 12".to_string()),
+            note: Some("rejected in protocol version 12".to_string()),
             tone: CardTone::Fail,
         },
         now: CardReading {
             value: txbuilder.map_form.encoding.to_string(),
-            note: Some("accepted in PV 12, not submitted".to_string()),
+            note: Some("accepted, not submitted".to_string()),
             tone: CardTone::Pass,
         },
         prs: vec![CardPr::ours(937)],
-        provenance: "not merged, run at startup".to_string(),
+        provenance: "not merged, sample data".to_string(),
         section: Some("#txbuilder"),
         merged: false,
     };
@@ -627,17 +698,13 @@ pub fn review_cards(
         let u = &startup.utxorpc_before_v1;
         let total = u.cases.len();
         let merged_note = if u.merged_panicked == total {
-            format!("panics on all {total} ({})", crate::view::MERGED_REVISION)
+            format!("panics on all {total}")
         } else {
-            format!(
-                "{} panicked ({})",
-                u.merged_panicked,
-                crate::view::MERGED_REVISION
-            )
+            format!("{} panicked", u.merged_panicked)
         };
         CapabilityCard {
             number: 3,
-            capability: "Map Dijkstra proposals, guarding redeemers and protocol parameters onto v1alpha and v1beta UTxO RPC schemas.",
+            capability: "Map Dijkstra proposals, guarding redeemers and parameters onto UTxO RPC v1alpha and v1beta.",
             before_label: Some("Merged"),
             before: CardReading {
                 value: format!("{} of {} mapped", u.merged_mapped, total),
@@ -658,7 +725,7 @@ pub fn review_cards(
                 },
             },
             prs: vec![CardPr::ours(938)],
-            provenance: "not merged, run at startup".to_string(),
+            provenance: "not merged, sample data".to_string(),
             section: Some("#in-review-v1alpha-v1beta"),
             merged: false,
         }
@@ -687,18 +754,12 @@ mod tests {
     }
 
     #[test]
-    fn merged_cards_cover_all_ten_capabilities_in_order() {
-        let counts = sample_counts();
+    fn merged_cards_cover_all_eleven_capabilities_in_order() {
         let startup = crate::startup_checks::run();
-        let cards = merged_cards(
-            &counts,
-            &NodeState::Disconnected,
-            &LeiosState::default(),
-            &startup,
-        );
-        assert_eq!(cards.len(), 10);
+        let cards = merged_cards(&NodeState::Disconnected, &LeiosState::default(), &startup);
+        assert_eq!(cards.len(), 11);
         let nums: Vec<usize> = cards.iter().map(|c| c.number).collect();
-        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
         assert_eq!(
             prs,
@@ -709,73 +770,90 @@ mod tests {
                 &[CardPr::ours(919), CardPr::ours(873)],
                 &[CardPr::ours(920)],
                 &[CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
-                &[CardPr::ours(915)],
+                &[CardPr::ours(915), CardPr::txpipe(927)],
                 &[CardPr::ours(924)],
                 &[CardPr::ours(923)],
                 &[CardPr::ours(922)],
+                &[CardPr::txpipe(928)],
             ]
         );
         for card in &cards {
             assert!(card.merged);
             assert!(short_sentence(card.capability), "{}", card.capability);
             assert!(!card.provenance.is_empty());
+            assert!(
+                !card.provenance.contains("run at startup")
+                    && !card.provenance.contains("recorded")
+                    && card.provenance != "live",
+                "card {} old provenance: {}",
+                card.number,
+                card.provenance
+            );
+            for note in [&card.before.note, &card.now.note].into_iter().flatten() {
+                assert!(
+                    !note.contains(crate::view::BASE_REVISION)
+                        && !note.contains(crate::view::MERGED_REVISION),
+                    "card {} note contains commit hash: {note}",
+                    card.number
+                );
+            }
         }
-        assert_eq!(cards[0].before.value, "0 of 3");
-        assert_eq!(cards[0].now.value, "2 of 3");
-        assert_eq!(
-            cards[1].capability,
-            "Read a Dijkstra header's version info and the new parameter update keys."
+        assert_eq!(cards[0].before.value, "0 of 50,652");
+        assert_eq!(cards[0].now.value, "50,652 of 50,652");
+        assert_eq!(cards[0].provenance, "full testnet chain, 2026-12-17");
+        assert!(
+            cards[0]
+                .now
+                .note
+                .as_deref()
+                .is_none_or(|n| !n.contains("waiting"))
         );
-        assert_eq!(
-            cards[2].capability,
-            "Read Dijkstra lists and byte strings written in pieces."
+        assert!(
+            cards[1]
+                .before
+                .note
+                .as_deref()
+                .is_none_or(|n| !n.contains("generated"))
         );
+        assert!(
+            cards[1]
+                .now
+                .note
+                .as_deref()
+                .is_none_or(|n| !n.contains("generated"))
+        );
+        assert_eq!(cards[1].provenance, "full testnet chain, 2026-12-10");
         assert_eq!(cards[2].before.value, "0 of 7");
         assert_eq!(cards[2].now.value, "7 of 7");
-        let card3_note = cards[2].before.note.as_deref().unwrap_or("");
-        assert!(
-            card3_note.contains("indefinite length arrays"),
-            "{card3_note}"
-        );
-        assert!(card3_note.contains("chunked tag 24 bytes"), "{card3_note}");
+        assert_eq!(cards[2].provenance, "sample data");
         assert_eq!(cards[4].before.value, "0 of 2");
         assert_eq!(cards[4].now.value, "2 of 2");
-        assert_eq!(
-            cards[6].capability,
-            "Read eight more Dijkstra transaction fields and top level transaction datums for sub transactions."
+        assert_eq!(cards[4].provenance, "sample data");
+        assert!(
+            !cards[6]
+                .before
+                .note
+                .as_deref()
+                .unwrap_or("")
+                .contains("keys 7")
         );
-        assert_eq!(
-            cards[6].before.note.as_deref(),
-            Some("keys 7, 11, 21, 22, 24 to 27")
-        );
+        assert_eq!(cards[6].provenance, "full testnet chain, 2026-12-10");
+        assert!(cards[7].capability.contains("shared parameter updates"));
         assert_eq!(cards[7].now.value, "2 of 2 mapped");
+        assert!(cards[7].now.note.as_deref().unwrap_or("").contains("#938"));
+        assert_eq!(cards[7].provenance, "sample data");
         assert_eq!(cards[8].before.value, "Up to Conway");
         assert_eq!(cards[8].now.value, "Dijkstra too");
-        assert_eq!(
-            cards[8].now.note.as_deref(),
-            Some("held, not yet validated")
-        );
-        assert_eq!(cards[8].provenance, "run at startup");
-        assert_eq!(
-            cards[9].capability,
-            "Order reward accounts as the ledger does, in any build."
-        );
-        assert_eq!(cards[9].before.value, "Only with phase2");
-        assert_eq!(
-            cards[9].before.note.as_deref(),
-            Some("and it panics on other bytes")
-        );
+        assert_eq!(cards[8].provenance, "sample data");
         assert_eq!(cards[9].now.value, "4 of 4 in order");
-        assert_eq!(
-            cards[9].now.note.as_deref(),
-            Some("in pallas-traverse, no feature needed")
-        );
-        assert_eq!(cards[9].provenance, "run at startup");
+        assert_eq!(cards[9].provenance, "sample data");
+        assert_eq!(cards[10].before.value, "Adds validity flag");
+        assert_eq!(cards[10].now.value, "Bytes unchanged");
+        assert_eq!(cards[10].provenance, "sample data");
     }
 
     #[test]
     fn live_node_and_leios_states_populate_cards_four_and_six() {
-        let counts = sample_counts();
         let startup = crate::startup_checks::run();
         let node = NodeState::Connected(Box::new(NodeSnapshot {
             checked_at_ms: Some(1_000),
@@ -826,17 +904,19 @@ mod tests {
             }),
             recent_txs: Default::default(),
         };
-        let cards = merged_cards(&counts, &node, &leios, &startup);
+        let cards = merged_cards(&node, &leios, &startup);
         assert_eq!(cards[3].before.value, "31 of 54");
         assert_eq!(cards[3].before.note.as_deref(), Some("Plutus V4 unnamed"));
         assert_eq!(cards[3].now.value, "54 of 54");
         assert_eq!(cards[3].now.note.as_deref(), Some("Plutus V4 named"));
+        assert_eq!(cards[3].provenance, "live testnet");
         assert_eq!(cards[5].before.value, "No endorser block");
         assert_eq!(
             cards[5].before.note.as_deref(),
             Some("offers version 15, Leios needs 16")
         );
         assert_eq!(cards[5].now.value, "42 of 42 txs");
+        assert_eq!(cards[5].provenance, "live testnet");
     }
 
     #[test]
@@ -863,13 +943,27 @@ mod tests {
                 card.provenance
             );
             assert!(short_sentence(card.capability), "{}", card.capability);
+            assert!(
+                !card.provenance.contains("run at startup")
+                    && card.provenance != "not merged, live",
+                "review card {} old provenance: {}",
+                card.number,
+                card.provenance
+            );
+            for note in [&card.before.note, &card.now.note].into_iter().flatten() {
+                assert!(
+                    !note.contains(crate::view::BASE_REVISION)
+                        && !note.contains(crate::view::MERGED_REVISION),
+                    "review card {} note contains commit hash: {note}",
+                    card.number
+                );
+            }
         }
-        assert!(cards[0].capability.contains("v1 UTxO RPC schema"));
-        assert!(
-            cards[2]
-                .capability
-                .contains("v1alpha and v1beta UTxO RPC schemas")
-        );
+        assert!(cards[0].capability.contains("UTxO RPC v1"));
+        assert!(cards[2].capability.contains("UTxO RPC v1alpha and v1beta"));
+        assert_eq!(cards[0].provenance, "not merged, live testnet");
+        assert_eq!(cards[1].provenance, "not merged, sample data");
+        assert_eq!(cards[2].provenance, "not merged, sample data");
         assert_eq!(cards[0].now.value, "3 of 3 blocks");
         assert_eq!(cards[1].before.value, "CBOR list only");
         assert_eq!(cards[1].now.value, "CBOR map");
@@ -884,14 +978,9 @@ mod tests {
         let counts = sample_counts();
         let startup = crate::startup_checks::run();
         let txbuilder = crate::txbuilder::build_comparison();
-        let all = merged_cards(
-            &counts,
-            &NodeState::Disconnected,
-            &LeiosState::default(),
-            &startup,
-        )
-        .into_iter()
-        .chain(review_cards(&counts, &txbuilder, &startup));
+        let all = merged_cards(&NodeState::Disconnected, &LeiosState::default(), &startup)
+            .into_iter()
+            .chain(review_cards(&counts, &txbuilder, &startup));
         for card in all {
             if let Some(section) = card.section {
                 let id = section.strip_prefix('#').expect("anchor starts with #");

@@ -101,7 +101,7 @@ pub fn view(
     relay: &str,
 ) -> View {
     let c = followed.chain.counts();
-    let new_cards = merged_cards(&c, &node, &leios, &startup);
+    let new_cards = merged_cards(&node, &leios, &startup);
     let review_cards = review_cards(&c, &txbuilder, &startup);
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
