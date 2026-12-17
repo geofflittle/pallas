@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upstream pallas now follows, queries and builds for Dijkstra</title>
+<title>Upstream pallas reads Dijkstra blocks, queries a Dijkstra node and fetches Leios endorser blocks</title>
 <style>
   :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
@@ -62,6 +62,9 @@
   .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #eef0f2; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
+  .open-lines { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; max-width: 760px; }
+  .open-lines li { font-size: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  .in-review-count { margin-top: 6px; font-size: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
   pre.json { max-height: 480px; font-size: 12px; }
   @media (max-width: 640px) {
@@ -79,28 +82,25 @@
 </head>
 <body>
 <main>
-  <h1>Upstream pallas now follows, queries and builds for Dijkstra</h1>
-  <p class="milestone">Ten merged PRs let pallas follow, query and fetch live Dijkstra and Leios data.</p>
+  <h1>Upstream pallas reads Dijkstra blocks, queries a Dijkstra node and fetches Leios endorser blocks</h1>
+  <p class="milestone">Everything above In review runs on txpipe/pallas, branch <code>dijkstra</code>, at <a id="headline-merged-link" href="https://github.com/txpipe/pallas/commit/e5714a924">e5714a924</a>.</p>
   <p class="status" id="status">Connecting.</p>
 
-  <h2>Scoreboard</h2>
-  <table class="score">
-    <thead>
-      <tr>
-        <th>What is checked</th>
-        <th>Before 12/10 <span class="kind"><a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">1cc2fe8ba</a></span></th>
-        <th>Merged <span class="kind"><a id="merged-link" href="#">merged</a></span></th>
-        <th>Open PR <span class="kind"><a id="pr835-link" href="#">#835</a></span></th>
-        <th>PR</th>
-      </tr>
-    </thead>
-    <tbody id="scoreboard"></tbody>
-  </table>
-  <p class="note">Live counts cover every block since startup, and each recorded count states its run.</p>
-
-  <h2 id="prs-section">Last seven days in txpipe/pallas</h2>
-  <p class="note">Ten merged PRs and four open PRs, with links to their live sections below.</p>
-  <div id="prs" class="pr-list"></div>
+  <section id="scoreboard-section">
+    <h2>Scoreboard</h2>
+    <table class="score">
+      <thead>
+        <tr>
+          <th>What is checked</th>
+          <th>Before 12/10 <span class="kind"><a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">1cc2fe8ba</a></span></th>
+          <th>Merged <span class="kind"><a id="merged-link" href="https://github.com/txpipe/pallas/commit/e5714a924">e5714a924</a></span></th>
+          <th>PR</th>
+        </tr>
+      </thead>
+      <tbody id="scoreboard"></tbody>
+    </table>
+    <p class="note">Live counts cover every block checked since startup on upstream pallas.</p>
+  </section>
 
   <section id="node">
     <h2>Live node queries</h2>
@@ -114,55 +114,71 @@
     <div id="leios-body">Waiting for the relay to offer an endorser block.</div>
   </section>
 
-  <section id="txbuilder">
-    <h2>Transaction builder redeemer encoding</h2>
-    <p class="note">Built at startup with open PR #937 and never submitted to any network.</p>
-    <div id="txbuilder-body">Loading.</div>
+  <section id="live-feed">
+    <h2>Live feed</h2>
+    <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
+    <table class="feed">
+      <thead>
+        <tr><th>Height</th><th>Slot</th><th>Hash</th><th>Transactions</th><th>Leios certificate</th><th>Decode</th><th>Block hash</th></tr>
+      </thead>
+      <tbody id="feed"></tbody>
+    </table>
   </section>
-
-  <h2>Live feed</h2>
-  <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
-  <table class="feed">
-    <thead>
-      <tr><th>Height</th><th>Slot</th><th>Hash</th><th>Transactions</th><th>Leios certificate</th><th>Decode</th><th>Block hash</th><th>UTxO RPC v1</th></tr>
-    </thead>
-    <tbody id="feed"></tbody>
-  </table>
 
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
     <p class="note">Before 12/10 is pallas <span id="detail-base-rev"></span>, merged is pallas <span id="detail-merged-rev"></span>.</p>
     <p class="note">Each revision's hash is checked against the previous block hash in the next header.</p>
     <div id="detail-hash"></div>
-    <h2>What each revision reads</h2>
+    <h3>What each revision reads</h3>
     <p class="note">Highlighted characters differ between the two readings.</p>
     <div id="detail-fields"></div>
     <div id="detail-v1"></div>
   </section>
 
-  <h2 id="generated">Generated Dijkstra values</h2>
-  <p class="note" id="generated-summary">Loading.</p>
-  <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
-  <h2 id="generated-chosen">One value with a Leios certificate</h2>
-  <div id="generated-leaves"></div>
-  <h2>Values the base does not read as the ledger does</h2>
-  <table class="base-values">
-    <thead><tr><th>Value</th><th>At the base</th></tr></thead>
-    <tbody id="generated-base"></tbody>
-  </table>
-  <details>
-    <summary>Every generated value</summary>
-    <table>
-      <thead><tr><th>Value</th><th>Kind</th><th>Paths the ledger reads</th><th>Paths pallas reads</th><th>Readings</th></tr></thead>
-      <tbody id="generated-values"></tbody>
-    </table>
-  </details>
+  <section id="merged-prs">
+    <h2>Merged since 12/10</h2>
+    <p class="note">Ten merged PRs on txpipe/pallas, with links to their live sections above.</p>
+    <div id="prs" class="pr-list"></div>
+  </section>
 
-  <h2>Run it yourself</h2>
-  <p>Open the node socket and start the Rust program with the socket flag:</p>
-  <pre>./chain-judge/node-socket.sh /tmp/musashi-node.socket
+  <section id="in-review">
+    <h2>In review</h2>
+    <p class="note">Everything in this section runs on open PRs not yet merged upstream.</p>
+    <div id="in-review-v1"></div>
+    <div id="txbuilder">
+      <div id="txbuilder-body">Loading.</div>
+    </div>
+    <ul id="in-review-other" class="open-lines"></ul>
+  </section>
+
+  <section id="generated">
+    <h2>Generated Dijkstra values</h2>
+    <p class="note" id="generated-summary">Loading.</p>
+    <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
+    <h3 id="generated-chosen">One value with a Leios certificate</h3>
+    <div id="generated-leaves"></div>
+    <h3>Values the base does not read as the ledger does</h3>
+    <table class="base-values">
+      <thead><tr><th>Value</th><th>At the base</th></tr></thead>
+      <tbody id="generated-base"></tbody>
+    </table>
+    <details>
+      <summary>Every generated value</summary>
+      <table>
+        <thead><tr><th>Value</th><th>Kind</th><th>Paths the ledger reads</th><th>Paths pallas reads</th><th>Readings</th></tr></thead>
+        <tbody id="generated-values"></tbody>
+      </table>
+    </details>
+  </section>
+
+  <section id="run-it-yourself">
+    <h2>Run it yourself</h2>
+    <p>Open the node socket and start the Rust program with the socket flag:</p>
+    <pre>./chain-judge/node-socket.sh /tmp/musashi-node.socket
 cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp/musashi-node.socket</pre>
-  <p class="note">It serves this page at http://127.0.0.1:8164/ and also works without a socket.</p>
+    <p class="note">It serves this page at http://127.0.0.1:8164/ and also works without a socket.</p>
+  </section>
 </main>
 <script>
   let view = null;
@@ -208,8 +224,6 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     const link = r.link.kind === "linked" ? verdict("linked", "pass")
       : r.link.kind === "broken" ? verdict("broken", "fail", "the previous block hash in the next header is " + r.link.expected)
       : verdict("waiting for the next block", "wait");
-    const mapping = !decoded ? verdict("not decoded", "fail")
-      : d.mapping.kind === "mapped" ? verdict("mapped", "pass") : verdict("fails", "fail", d.mapping.error);
     const cert = r.leios_certificate === null ? "unreadable" : r.leios_certificate ? "yes" : "no";
     const cells = [
       el("td", { textContent: decoded ? d.height.toLocaleString() : "" }),
@@ -219,7 +233,6 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       el("td", { textContent: cert }),
       decoded ? verdict("decoded", "pass") : verdict("fails", "fail", d.error),
       link,
-      mapping,
     ];
     cells.forEach((td, i) => { td.dataset.label = feedLabels[i]; });
     const tr = el("tr", { className: r.index === openIndex ? "open" : "", title: "Open this block's detail" }, cells);
@@ -523,40 +536,85 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     box.replaceChildren(...parts);
   }
 
-  function renderTxBuilder(t) {
+  function renderTxBuilder(t, pr937) {
     const box = document.getElementById("txbuilder-body");
     if (!t) return;
     const listBadge = el("span", { className: "fail", textContent: t.list_form.encoding + " (rejected in PV 12)" });
     const mapBadge = el("span", { className: "pass", textContent: t.map_form.encoding + " (accepted in PV 12)" });
-    const card = pair("Same Plutus spend, two redeemer encodings", "", null, [
-      line(t.list_form.method + " (tx " + t.list_form.tx_hash.slice(0, 16) + "..., " + t.list_form.tx_bytes_len + " bytes)", t.list_form.redeemer_marked, listBadge),
-      [el("div", { className: "cause fail", textContent: "Ledger PV 12 rejection: \"" + t.pv12_list_error + "\"" })],
-      line(t.map_form.method + " (tx " + t.map_form.tx_hash.slice(0, 16) + "..., " + t.map_form.tx_bytes_len + " bytes)", t.map_form.redeemer_marked, mapBadge),
-      [el("div", { className: "who", textContent: "Built locally at startup with open PR #" + t.pr + " (" + t.revision + "). Not submitted anywhere." })],
+    const head = [
+      el("span", { className: "pr-num" }, [prLink(t.pr)]),
+      el("span", { className: "badge open", textContent: pr937 ? pr937.detail : "open" }),
+      el("span", { textContent: "Transaction builder redeemer encoding" }),
+    ];
+    const card = el("div", { className: "pair" }, [
+      el("div", { className: "pr-head" }, head),
+      ...(pr937 ? [el("div", { className: "pr-summary", textContent: pr937.summary })] : []),
+      ...line(t.list_form.method + " (tx " + t.list_form.tx_hash.slice(0, 16) + "..., " + t.list_form.tx_bytes_len + " bytes)", t.list_form.redeemer_marked, listBadge),
+      el("div", { className: "cause fail", textContent: "Ledger PV 12 rejection: \"" + t.pv12_list_error + "\"" }),
+      ...line(t.map_form.method + " (tx " + t.map_form.tx_hash.slice(0, 16) + "..., " + t.map_form.tx_bytes_len + " bytes)", t.map_form.redeemer_marked, mapBadge),
+      el("div", { className: "who" }, [
+        "Built locally at startup from ",
+        el("a", { href: "https://github.com/geofflittle/pallas/commit/" + t.revision, textContent: "geofflittle/pallas " + t.revision }),
+        ". Not submitted anywhere.",
+      ]),
     ]);
     box.replaceChildren(card);
   }
 
+  function renderInReview(v) {
+    const open = v.prs.filter((p) => p.state === "open");
+    const byNum = (n) => open.find((p) => p.number === n);
+    const pr835 = byNum(835);
+    const v1Box = document.getElementById("in-review-v1");
+    const c = v.utxorpc_v1;
+    const countCls = c.kind === "live" && c.pass === c.of ? "pass" : "fail";
+    const countText = c.kind === "live" ? c.pass.toLocaleString() + " of " + c.of.toLocaleString() + " blocks mapped onto UTxO RPC v1" : "";
+    v1Box.replaceChildren(el("div", { className: "pair" }, [
+      el("div", { className: "pr-head" }, [
+        el("span", { className: "pr-num" }, [prLink(835)]),
+        el("span", { className: "badge open", textContent: pr835 ? pr835.detail : "open" }),
+        el("span", { textContent: "UTxO RPC v1 mapping" }),
+      ]),
+      ...(pr835 ? [el("div", { className: "pr-summary", textContent: pr835.summary })] : []),
+      el("div", { className: "in-review-count" }, [
+        el("span", { className: "count " + countCls, textContent: countText }),
+        el("span", { className: "kind", textContent: "live" }),
+      ]),
+      el("div", { className: "who" }, [
+        "Built from ",
+        el("a", { href: "https://github.com/geofflittle/pallas/commit/" + v.pr835_revision, textContent: "geofflittle/pallas " + v.pr835_revision }),
+        ".",
+      ]),
+    ]));
+    renderTxBuilder(v.txbuilder, byNum(937));
+    const others = open.filter((p) => p.number !== 835 && p.number !== 937);
+    document.getElementById("in-review-other").replaceChildren(...others.map((p) => el("li", {}, [
+      el("span", { className: "pr-num" }, [prLink(p.number)]),
+      el("span", { className: "badge open", textContent: p.detail }),
+      el("span", { textContent: p.summary }),
+    ])));
+  }
+
   function render(v) {
     view = v;
+    const mergedHref = "https://github.com/txpipe/pallas/commit/" + v.merged_revision;
+    const headlineMergedLink = document.getElementById("headline-merged-link");
+    headlineMergedLink.href = mergedHref;
+    headlineMergedLink.textContent = v.merged_revision;
     const mergedLink = document.getElementById("merged-link");
-    mergedLink.href = "https://github.com/txpipe/pallas/commit/" + v.merged_revision;
+    mergedLink.href = mergedHref;
     mergedLink.textContent = v.merged_revision;
-    const pr835Link = document.getElementById("pr835-link");
-    pr835Link.href = "https://github.com/geofflittle/pallas/commit/" + v.pr835_revision;
-    pr835Link.textContent = "#835 " + v.pr835_revision;
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
       el("tr", {}, [
         el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]),
         cell(r.before),
         cell(r.merged),
-        cell(r.open_pr),
         pr(r.pr),
       ])));
-    document.getElementById("prs").replaceChildren(...v.prs.map(prCard));
+    document.getElementById("prs").replaceChildren(...v.prs.filter((p) => p.state === "merged").map(prCard));
     renderNode(v.node);
     renderLeios(v.leios);
-    renderTxBuilder(v.txbuilder);
+    renderInReview(v);
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

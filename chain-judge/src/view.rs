@@ -1,10 +1,9 @@
-//! What the page shows: the scoreboard across Before 12/10, Merged and Open PR, and the newest judgements.
+//! What the page shows: the scoreboard across Before 12/10 and Merged, the live UTxO RPC v1 count and the newest judgements.
 
 use serde::Serialize;
 
 use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
-use crate::generated::GENERATED;
 use crate::judge::Judgement;
 use crate::leios::LeiosState;
 use crate::node::NodeState;
@@ -40,6 +39,7 @@ pub struct View {
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
+    pub utxorpc_v1: Cell,
     pub prs: &'static [PrItem],
     pub node: NodeState,
     pub leios: LeiosState,
@@ -55,7 +55,6 @@ pub struct Row {
     pub pr: Option<u32>,
     pub before: Cell,
     pub merged: Cell,
-    pub open_pr: Option<Cell>,
 }
 
 /// A scoreboard count, live from the followed chain or recorded from a named run, or the reason there is none.
@@ -106,7 +105,6 @@ pub fn view(
             pr: None,
             before: live(c.base_decoded, 0),
             merged: live(c.decoded, 0),
-            open_pr: None,
         },
         Row {
             title: "Block hash",
@@ -114,37 +112,9 @@ pub fn view(
             pr: Some(911),
             before: live(c.base_linked, c.waiting),
             merged: live(c.linked, c.waiting),
-            open_pr: None,
-        },
-        Row {
-            title: "UTxO RPC v1",
-            explanation: "pallas maps each block onto a UTxO RPC v1 message.",
-            pr: Some(835),
-            before: Cell::NotAvailable {
-                reason: "no v1 mapper at this revision",
-            },
-            merged: Cell::NotAvailable {
-                reason: "open PR #835, not yet merged",
-            },
-            open_pr: Some(live(c.mapped, 0)),
-        },
-        Row {
-            title: "Generated values",
-            explanation: "pallas reads each Dijkstra value the ledger generates as the ledger does.",
-            pr: None,
-            before: Cell::Recorded {
-                pass: GENERATED.base_agreeing(),
-                of: GENERATED.values.len(),
-                run: generated_run(BASE_REVISION),
-            },
-            merged: Cell::Recorded {
-                pass: GENERATED.agreeing(),
-                of: GENERATED.values.len(),
-                run: generated_run(GENERATED_RECORDED_REVISION),
-            },
-            open_pr: None,
         },
     ];
+    let utxorpc_v1 = live(c.mapped, 0);
     let judgements = followed.chain.judgements();
     let feed = judgements
         .iter()
@@ -168,20 +138,13 @@ pub fn view(
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
         scoreboard,
+        utxorpc_v1,
         prs: &PRS,
         node,
         leios,
         txbuilder,
         feed,
     }
-}
-
-/// The recorded run the generated values counts come from at a revision.
-fn generated_run(revision: &str) -> String {
-    format!(
-        "recorded on {GENERATED_RECORDED_DATE} at pallas {revision} against cardano-ledger {}",
-        &GENERATED.ledger_commit[..9]
-    )
 }
 
 #[cfg(test)]
@@ -233,53 +196,77 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_snapshot_holds_before_merged_and_open_pr_cells() {
+    fn the_snapshot_holds_before_and_merged_cells_and_v1_mapping() {
         let v = snapshot();
         let cells = v["scoreboard"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| json!([r["pr"], r["before"], r["merged"], r["open_pr"]]))
+            .map(|r| {
+                assert!(r.get("open_pr").is_none(), "{r}");
+                json!([r["title"], r["pr"], r["before"], r["merged"]])
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             cells,
             vec![
                 json!([
+                    "Decode",
                     null,
                     { "kind": "live", "pass": 3, "of": 3, "waiting": 0 },
-                    { "kind": "live", "pass": 3, "of": 3, "waiting": 0 },
-                    null
-                ]),
-                json!([
-                    911,
-                    { "kind": "live", "pass": 0, "of": 3, "waiting": 1 },
-                    { "kind": "live", "pass": 2, "of": 3, "waiting": 1 },
-                    null
-                ]),
-                json!([
-                    835,
-                    { "kind": "not_available", "reason": "no v1 mapper at this revision" },
-                    { "kind": "not_available", "reason": "open PR #835, not yet merged" },
                     { "kind": "live", "pass": 3, "of": 3, "waiting": 0 }
                 ]),
                 json!([
-                    null,
-                    {
-                        "kind": "recorded",
-                        "pass": 324,
-                        "of": 360,
-                        "run": "recorded on 2026-12-10 at pallas 1cc2fe8ba against cardano-ledger 7e72138b4"
-                    },
-                    {
-                        "kind": "recorded",
-                        "pass": 360,
-                        "of": 360,
-                        "run": "recorded on 2026-12-10 at pallas bc0b2ed8b against cardano-ledger 7e72138b4"
-                    },
-                    null
+                    "Block hash",
+                    911,
+                    { "kind": "live", "pass": 0, "of": 3, "waiting": 1 },
+                    { "kind": "live", "pass": 2, "of": 3, "waiting": 1 }
                 ]),
             ]
         );
+        assert_eq!(
+            v["utxorpc_v1"],
+            json!({ "kind": "live", "pass": 3, "of": 3, "waiting": 0 })
+        );
+    }
+
+    #[test]
+    fn the_page_separates_merged_upstream_work_from_in_review_in_order() {
+        let page = include_str!("../page/index.html");
+        let h1 = page
+            .split("<h1>")
+            .nth(1)
+            .and_then(|s| s.split("</h1>").next())
+            .unwrap();
+        assert!(!h1.to_lowercase().contains("build"), "{h1}");
+        assert!(h1.contains("Dijkstra blocks"), "{h1}");
+        assert!(h1.contains("Leios endorser blocks"), "{h1}");
+
+        let expected = [
+            "Scoreboard",
+            "Live node queries",
+            "Leios endorser blocks",
+            "Live feed",
+            "Merged since 12/10",
+            "In review",
+            "Generated Dijkstra values",
+            "Run it yourself",
+        ];
+        let mut cursor = 0;
+        for heading in expected {
+            let needle = format!(">{heading}</h2>");
+            let found = page[cursor..].find(&needle).unwrap_or_else(|| {
+                panic!("missing heading {heading} after byte {cursor}");
+            });
+            cursor += found + needle.len();
+        }
+        assert!(!page.contains("<th>Open PR"), "Open PR column removed");
+        let feed_head = page
+            .split("<table class=\"feed\">")
+            .nth(1)
+            .and_then(|s| s.split("</thead>").next())
+            .unwrap();
+        assert!(!feed_head.contains("UTxO RPC v1"), "{feed_head}");
     }
 
     #[test]
@@ -404,11 +391,14 @@ pub(crate) mod tests {
             .find_map(|l| l.strip_prefix("base="))
             .unwrap();
         assert!(base.starts_with(GENERATED_RECORDED_REVISION));
-        let v = snapshot();
-        let run = v["scoreboard"][3]["merged"]["run"].as_str().unwrap();
-        assert!(run.contains(GENERATED_RECORDED_REVISION));
-        assert!(run.contains(GENERATED_RECORDED_DATE));
-        assert!(!run.contains(MERGED_REVISION));
+        let page = include_str!("../page/index.html");
+        assert!(page.contains(GENERATED_RECORDED_REVISION));
+        assert!(page.contains(GENERATED_RECORDED_DATE));
+        let generated_line = page
+            .lines()
+            .find(|l| l.contains("Recorded on 2026-12-10"))
+            .unwrap();
+        assert!(!generated_line.contains(MERGED_REVISION));
     }
 
     #[test]

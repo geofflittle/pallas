@@ -45,14 +45,14 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-10",
             "Reads Dijkstra header version info, updated endorser announcements and parameter update keys 49 to 56.",
-            Some("#feed"),
+            Some("#live-feed"),
         ),
         (
             911,
             PrState::Merged,
             "merged 2026-12-14",
             "Hashes each Dijkstra header over body and signature bytes to match the next header.",
-            Some("#scoreboard"),
+            Some("#scoreboard-section"),
         ),
         (
             873,
@@ -87,7 +87,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-15",
             "Reads Dijkstra transaction body fields and top level datums for nested sub transactions.",
-            Some("#feed"),
+            Some("#live-feed"),
         ),
         (
             920,
@@ -115,7 +115,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Open,
             "open, from October",
             "Maps Dijkstra blocks, Leios certificates, guards and sub transactions onto UTxO RPC v1.",
-            Some("#scoreboard"),
+            Some("#in-review-v1"),
         ),
         (
             922,
