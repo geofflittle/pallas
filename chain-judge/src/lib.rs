@@ -11,5 +11,6 @@ pub mod marks;
 pub mod node;
 pub mod prs;
 pub mod serve;
+pub mod startup_checks;
 pub mod txbuilder;
 pub mod view;

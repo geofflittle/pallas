@@ -13,6 +13,8 @@ pallas-codec = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c3
 pallas-crypto = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80" }
 pallas-primitives = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }
 pallas-traverse = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }
+pallas-utxorpc = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }
+base-pallas-codec = { package = "pallas-codec", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c" }
 base-pallas-network = { package = "pallas-network", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c" }
 base-pallas-crypto = { package = "pallas-crypto", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c" }
 base-pallas-traverse = { package = "pallas-traverse", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c", features = ["unstable"] }
