@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 pallas-network = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }
+pallas-network2 = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }
 pallas-codec = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80" }
 pallas-crypto = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80" }
 pallas-primitives = { git = "https://github.com/txpipe/pallas", rev = "e5714a924640c306c940bb0c18a3ee2b837add80", features = ["unstable"] }

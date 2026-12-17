@@ -104,6 +104,12 @@
     <div id="node-body">Connecting.</div>
   </section>
 
+  <section id="leios">
+    <h2>Leios endorser blocks</h2>
+    <p class="note">Fetches the newest offered endorser block and its transactions from the relay.</p>
+    <div id="leios-body">Waiting for the relay to offer an endorser block.</div>
+  </section>
+
   <h2>Live feed</h2>
   <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
   <table class="feed">
@@ -112,7 +118,6 @@
     </thead>
     <tbody id="feed"></tbody>
   </table>
-  <p class="note">Reading a certified endorser block's transactions is the next milestone.</p>
 
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
@@ -466,6 +471,40 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     box.replaceChildren(...parts);
   }
 
+  function renderLeios(l) {
+    const box = document.getElementById("leios-body");
+    if (!l) return;
+    const parts = [];
+    if (l.peer_version !== null) {
+      parts.push(el("div", { className: "note", textContent: "Negotiated node-to-node version " + l.peer_version + " with merged pallas-network2 (#876, #918)." }));
+    }
+    if (l.error !== null) {
+      parts.push(el("div", { className: "error", textContent: "Leios error (retried): " + l.error }));
+    }
+    if (l.latest !== null) {
+      const eb = l.latest;
+      const fetched = eb.fetched_txs === null ? "fetching" : eb.fetched_txs.toLocaleString();
+      const decoded = eb.decoded_txs === null ? "waiting" : eb.decoded_txs.toLocaleString();
+      const ok = eb.fetched_txs !== null && eb.decoded_txs === eb.fetched_txs && eb.fetched_txs === eb.listed_txs;
+      const rows = [
+        ["Endorser block slot", eb.slot.toLocaleString()],
+        ["Endorser block hash", eb.hash],
+        ["Body size", eb.body_bytes.toLocaleString() + " bytes"],
+        ["Transactions listed", eb.listed_txs.toLocaleString()],
+        ["Transactions fetched", fetched],
+        ["Transactions decoded by pallas", decoded],
+        ["Fetched", ago(eb.fetched_at_ms)],
+      ].map(([k, v]) => el("tr", {}, [el("td", { textContent: k }), el("td", { className: "mono" + (k === "Transactions decoded by pallas" && ok ? " pass" : ""), textContent: v })]));
+      parts.push(el("div", { className: "pair" }, [
+        el("div", { className: "pair-head" }, [el("span", { textContent: "Newest fetched endorser block" })]),
+        el("table", { className: "kv" }, [el("tbody", {}, rows)]),
+      ]));
+    } else if (l.error === null) {
+      parts.push(el("div", { className: "note", textContent: "Connected and waiting for the next offered endorser block." }));
+    }
+    box.replaceChildren(...parts);
+  }
+
   function render(v) {
     view = v;
     const mergedLink = document.getElementById("merged-link");
@@ -484,6 +523,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       ])));
     document.getElementById("prs").replaceChildren(...v.prs.map(prCard));
     renderNode(v.node);
+    renderLeios(v.leios);
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

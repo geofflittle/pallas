@@ -6,6 +6,7 @@ use std::env;
 use std::sync::{Arc, Mutex};
 
 use chain_judge::follow::{Followed, follow};
+use chain_judge::leios::{LeiosState, follow_leios};
 use chain_judge::node::{NodeState, parse_args, poll_node};
 use chain_judge::serve::{Served, router};
 use tokio::sync::watch;
@@ -24,11 +25,18 @@ async fn main() {
         None => NodeState::Disconnected,
     };
     let node = Arc::new(Mutex::new(node_state));
+    let leios = Arc::new(Mutex::new(LeiosState::default()));
     let (changed, receiver) = watch::channel(());
     tokio::spawn(follow(
         config.relay.clone(),
         config.magic,
         shared.clone(),
+        changed.clone(),
+    ));
+    tokio::spawn(follow_leios(
+        config.relay.clone(),
+        config.magic,
+        leios.clone(),
         changed.clone(),
     ));
     if let Some(socket) = config.node_socket.clone() {
@@ -53,6 +61,7 @@ async fn main() {
         router(Served {
             shared,
             node,
+            leios,
             changed: receiver,
             relay: config.relay,
         }),

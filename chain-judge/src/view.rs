@@ -6,6 +6,7 @@ use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
 use crate::generated::GENERATED;
 use crate::judge::Judgement;
+use crate::leios::LeiosState;
 use crate::node::NodeState;
 use crate::prs::{PRS, PrItem};
 
@@ -38,6 +39,7 @@ pub struct View {
     pub scoreboard: Vec<Row>,
     pub prs: &'static [PrItem],
     pub node: NodeState,
+    pub leios: LeiosState,
     pub feed: Vec<FeedRow>,
 }
 
@@ -80,7 +82,7 @@ pub struct FeedRow {
 }
 
 /// The page's view of the followed chain.
-pub fn view(followed: &Followed, node: NodeState, relay: &str) -> View {
+pub fn view(followed: &Followed, node: NodeState, leios: LeiosState, relay: &str) -> View {
     let c = followed.chain.counts();
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
@@ -156,6 +158,7 @@ pub fn view(followed: &Followed, node: NodeState, relay: &str) -> View {
         scoreboard,
         prs: &PRS,
         node,
+        leios,
         feed,
     }
 }
@@ -189,7 +192,13 @@ pub(crate) mod tests {
     }
 
     fn snapshot() -> serde_json::Value {
-        serde_json::to_value(view(&followed(), NodeState::Disconnected, "relay:3001")).unwrap()
+        serde_json::to_value(view(
+            &followed(),
+            NodeState::Disconnected,
+            LeiosState::default(),
+            "relay:3001",
+        ))
+        .unwrap()
     }
 
     #[test]

@@ -80,7 +80,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-15",
             "Speaks the current LeiosFetch wire format to fetch endorser blocks and their transactions.",
-            None,
+            Some("#leios"),
         ),
         (
             915,
@@ -108,7 +108,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-16",
             "Starts Leios examples at the relay tip and fetches every offered endorser block transaction.",
-            None,
+            Some("#leios"),
         ),
         (
             835,

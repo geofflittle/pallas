@@ -6,6 +6,7 @@ pub mod follow;
 pub mod generated;
 pub mod judge;
 pub mod ladder;
+pub mod leios;
 pub mod marks;
 pub mod node;
 pub mod prs;
