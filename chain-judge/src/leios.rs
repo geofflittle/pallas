@@ -1,6 +1,6 @@
 //! Follows the relay's Leios overlay with `pallas-network2` and fetches the newest endorser block and its transactions.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,8 @@ use pallas_network2::{Manager, PeerId};
 use pallas_traverse::MultiEraTx;
 use serde::Serialize;
 use tokio::sync::watch;
+
+use crate::node::{RecentTx, recent_tx_from_eb_tx};
 
 /// Fewest bytes one transaction entry takes in an endorser block body map.
 const MIN_ENTRY_SIZE: usize = 35;
@@ -35,6 +37,9 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Maximum number of tracked endorser block bodies retained in memory.
 const MAX_TRACKED_BODIES: usize = 64;
 
+/// Maximum number of recent endorser block transactions kept for UTxO queries.
+const MAX_RECENT_TXS: usize = 20;
+
 /// Shared state of the Leios endorser block follower.
 pub type SharedLeios = Arc<Mutex<LeiosState>>;
 
@@ -44,6 +49,8 @@ pub struct LeiosState {
     pub peer_version: Option<u64>,
     pub latest: Option<EndorserBlockSummary>,
     pub error: Option<String>,
+    #[serde(skip)]
+    pub recent_txs: VecDeque<RecentTx>,
 }
 
 /// Summary of the newest endorser block fetched from the relay.
@@ -152,6 +159,15 @@ impl LeiosTracker {
                         self.bodies.get(&eb_id).copied().unwrap_or((0, txs.len()));
                     let fetched = txs.len();
                     let decoded = count_decoded_txs(&txs);
+                    if let Some(recent) = txs
+                        .iter()
+                        .find_map(|tx| recent_tx_from_eb_tx(slot, &hash, tx.raw_bytes()))
+                    {
+                        state.recent_txs.push_back(recent);
+                        while state.recent_txs.len() > MAX_RECENT_TXS {
+                            state.recent_txs.pop_front();
+                        }
+                    }
                     state.latest = Some(EndorserBlockSummary {
                         slot,
                         hash,
@@ -392,6 +408,8 @@ mod tests {
         assert!(latest.listed_txs > 0);
         assert_eq!(latest.fetched_txs, Some(fetched_len));
         assert_eq!(latest.decoded_txs, Some(fetched_len));
+        assert_eq!(state.recent_txs.len(), 1);
+        assert!(!state.recent_txs[0].outputs.is_empty());
     }
 
     #[test]

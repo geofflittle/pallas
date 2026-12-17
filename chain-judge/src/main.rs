@@ -47,6 +47,7 @@ async fn main() {
             socket,
             config.magic,
             shared.clone(),
+            leios.clone(),
             node.clone(),
             changed,
         ));

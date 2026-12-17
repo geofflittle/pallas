@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::follow::Shared;
+use crate::leios::SharedLeios;
 
 /// Default relay host and port.
 pub const DEFAULT_RELAY: &str = "leios-node.play.dev.cardano.org:3001";
@@ -183,10 +184,10 @@ pub struct PParamsComparison {
     pub before: QueryOutcome<BeforePParams>,
 }
 
-/// One recent transaction read from a followed block, with its outputs.
+/// One recent transaction read from a followed block or endorser block, with its outputs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RecentTx {
-    pub block_index: usize,
+    pub source: String,
     pub block_slot: u64,
     pub tx_hash: String,
     pub outputs: Vec<OutputSummary>,
@@ -232,7 +233,7 @@ pub struct BeforeUtxo {
 /// Merged and Before 12/10 answers to `GetUTxOByTxIn` for one recent block transaction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UtxoComparison {
-    pub block_index: usize,
+    pub source: String,
     pub block_slot: u64,
     pub tx_hash: String,
     pub merged: QueryOutcome<Vec<ComparedOutput>>,
@@ -364,7 +365,7 @@ pub fn summarize_before_pparams(pp: &base_q::ProtocolParam) -> BeforePParams {
     }
 }
 
-/// Extracts the last transaction with outputs from a decoded block.
+/// Extracts the last transaction with outputs from a decoded Praos block.
 pub fn recent_tx_from_block(block_index: usize, block: &[u8]) -> Option<RecentTx> {
     let decoded = MultiEraBlock::decode(block).ok()?;
     let block_slot = decoded.slot();
@@ -380,8 +381,29 @@ pub fn recent_tx_from_block(block_index: usize, block: &[u8]) -> Option<RecentTx
         .map(|(i, o)| output_from_block(o, i as u64))
         .collect();
     Some(RecentTx {
-        block_index,
+        source: format!("Praos block {block_index}"),
         block_slot,
+        tx_hash: tx.hash().to_string(),
+        outputs,
+    })
+}
+
+/// Extracts a transaction with outputs from raw CBOR fetched inside a Leios endorser block.
+pub fn recent_tx_from_eb_tx(slot: u64, eb_hash: &str, tx_cbor: &[u8]) -> Option<RecentTx> {
+    let tx = pallas_traverse::MultiEraTx::decode(tx_cbor).ok()?;
+    let outputs: Vec<OutputSummary> = tx
+        .outputs()
+        .iter()
+        .enumerate()
+        .map(|(i, o)| output_from_block(o, i as u64))
+        .collect();
+    if outputs.is_empty() {
+        return None;
+    }
+    let short_hash = &eb_hash[..eb_hash.len().min(16)];
+    Some(RecentTx {
+        source: format!("Endorser block {short_hash}"),
+        block_slot: slot,
         tx_hash: tx.hash().to_string(),
         outputs,
     })
@@ -619,13 +641,35 @@ pub async fn poll_node(
     socket: String,
     magic: u64,
     followed: Shared,
+    leios: SharedLeios,
     shared_node: SharedNode,
     changed: watch::Sender<()>,
 ) {
     loop {
-        let recent = followed.lock().unwrap().chain.latest_transaction();
-        let snapshot = poll_once(&socket, magic, recent).await;
-        let healthy = snapshot.error.is_none() && snapshot.utxo.is_some();
+        let mut candidates = Vec::new();
+        if let Some(tx) = followed.lock().unwrap().chain.latest_transaction() {
+            candidates.push(tx);
+        }
+        {
+            let guard = leios.lock().unwrap();
+            for tx in guard.recent_txs.iter().rev() {
+                candidates.push(tx.clone());
+            }
+        }
+        let snapshot = poll_once(&socket, magic, candidates).await;
+        let has_unspent = snapshot
+            .utxo
+            .as_ref()
+            .and_then(|u| match &u.merged {
+                QueryOutcome::Ok { value } => Some(
+                    value
+                        .iter()
+                        .any(|o| matches!(o.status, OutputStatus::Same | OutputStatus::Differs)),
+                ),
+                QueryOutcome::Error { .. } => None,
+            })
+            .unwrap_or(false);
+        let healthy = snapshot.error.is_none() && has_unspent;
         if let Some(err) = &snapshot.error {
             eprintln!("NODE error={err}");
         }
@@ -641,12 +685,12 @@ pub async fn poll_node(
 }
 
 /// Runs one local state query round with merged pallas and pallas before 12/10.
-async fn poll_once(socket: &str, magic: u64, recent: Option<RecentTx>) -> NodeSnapshot {
+async fn poll_once(socket: &str, magic: u64, candidates: Vec<RecentTx>) -> NodeSnapshot {
     let checked_at_ms = Some(now_ms());
-    let (era, merged_pparams, merged_utxo, merged_err) =
-        query_merged(socket, magic, recent.as_ref()).await;
+    let (era, merged_pparams, picked_tx, merged_utxo, merged_err) =
+        query_merged(socket, magic, &candidates).await;
     let (before_pparams, before_utxo) = match era {
-        Some(e) => query_before(socket, magic, e, recent.as_ref()).await,
+        Some(e) => query_before(socket, magic, e, picked_tx.as_ref()).await,
         None => {
             let msg = merged_err
                 .clone()
@@ -655,7 +699,7 @@ async fn poll_once(socket: &str, magic: u64, recent: Option<RecentTx>) -> NodeSn
                 QueryOutcome::Error {
                     message: msg.clone(),
                 },
-                recent
+                picked_tx
                     .as_ref()
                     .map(|_| QueryOutcome::Error { message: msg }),
             )
@@ -665,9 +709,9 @@ async fn poll_once(socket: &str, magic: u64, recent: Option<RecentTx>) -> NodeSn
         merged: merged_pparams,
         before: before_pparams,
     });
-    let utxo = match (recent, merged_utxo, before_utxo) {
+    let utxo = match (picked_tx, merged_utxo, before_utxo) {
         (Some(tx), Some(merged), Some(before)) => Some(UtxoComparison {
-            block_index: tx.block_index,
+            source: tx.source,
             block_slot: tx.block_slot,
             tx_hash: tx.tx_hash,
             merged,
@@ -689,13 +733,15 @@ async fn poll_once(socket: &str, magic: u64, recent: Option<RecentTx>) -> NodeSn
 async fn query_merged(
     socket: &str,
     magic: u64,
-    recent: Option<&RecentTx>,
+    candidates: &[RecentTx],
 ) -> (
     Option<u16>,
     QueryOutcome<MergedPParams>,
+    Option<RecentTx>,
     Option<QueryOutcome<Vec<ComparedOutput>>>,
     Option<String>,
 ) {
+    let fallback_tx = candidates.first().cloned();
     let connect = tokio::time::timeout(QUERY_TIMEOUT, NodeClient::connect(socket, magic)).await;
     let mut client = match connect {
         Ok(Ok(c)) => c,
@@ -706,7 +752,8 @@ async fn query_merged(
                 QueryOutcome::Error {
                     message: msg.clone(),
                 },
-                recent.map(|_| QueryOutcome::Error {
+                fallback_tx.clone(),
+                fallback_tx.map(|_| QueryOutcome::Error {
                     message: msg.clone(),
                 }),
                 Some(msg),
@@ -719,7 +766,8 @@ async fn query_merged(
                 QueryOutcome::Error {
                     message: msg.clone(),
                 },
-                recent.map(|_| QueryOutcome::Error {
+                fallback_tx.clone(),
+                fallback_tx.map(|_| QueryOutcome::Error {
                     message: msg.clone(),
                 }),
                 Some(msg),
@@ -735,7 +783,8 @@ async fn query_merged(
             QueryOutcome::Error {
                 message: msg.clone(),
             },
-            recent.map(|_| QueryOutcome::Error {
+            fallback_tx.clone(),
+            fallback_tx.map(|_| QueryOutcome::Error {
                 message: msg.clone(),
             }),
             Some(msg),
@@ -756,7 +805,8 @@ async fn query_merged(
                 QueryOutcome::Error {
                     message: msg.clone(),
                 },
-                recent.map(|_| QueryOutcome::Error {
+                fallback_tx.clone(),
+                fallback_tx.map(|_| QueryOutcome::Error {
                     message: msg.clone(),
                 }),
                 Some(msg),
@@ -776,42 +826,52 @@ async fn query_merged(
         Err(message) => QueryOutcome::Error { message },
     };
 
-    let merged_utxo = match recent {
-        None => None,
-        Some(tx) => {
-            let outcome = match build_merged_txins(tx) {
-                Err(message) => QueryOutcome::Error { message },
-                Ok(txins) => {
-                    let res = tokio::time::timeout(
-                        QUERY_TIMEOUT,
-                        merged_q::get_utxo_by_txin(client.statequery(), era, txins),
-                    )
-                    .await;
-                    match flatten_timeout(res, "get_utxo_by_txin") {
-                        Ok(pairs) => {
-                            let node_outputs: Vec<(u64, OutputSummary)> = pairs
-                                .iter()
-                                .map(|(utxo, out)| {
-                                    let idx = u64::from(&utxo.index);
-                                    (idx, output_from_merged(out, idx))
-                                })
-                                .collect();
-                            QueryOutcome::Ok {
-                                value: compare_outputs(&tx.outputs, &node_outputs),
-                            }
+    let mut picked_tx = None;
+    let mut merged_utxo = None;
+    for tx in candidates.iter().take(12) {
+        let outcome = match build_merged_txins(tx) {
+            Err(message) => QueryOutcome::Error { message },
+            Ok(txins) => {
+                let res = tokio::time::timeout(
+                    QUERY_TIMEOUT,
+                    merged_q::get_utxo_by_txin(client.statequery(), era, txins),
+                )
+                .await;
+                match flatten_timeout(res, "get_utxo_by_txin") {
+                    Ok(pairs) => {
+                        let node_outputs: Vec<(u64, OutputSummary)> = pairs
+                            .iter()
+                            .map(|(utxo, out)| {
+                                let idx = u64::from(&utxo.index);
+                                (idx, output_from_merged(out, idx))
+                            })
+                            .collect();
+                        QueryOutcome::Ok {
+                            value: compare_outputs(&tx.outputs, &node_outputs),
                         }
-                        Err(message) => QueryOutcome::Error { message },
                     }
+                    Err(message) => QueryOutcome::Error { message },
                 }
-            };
-            Some(outcome)
+            }
+        };
+        let found_unspent = matches!(
+            &outcome,
+            QueryOutcome::Ok { value }
+                if value.iter().any(|o| matches!(o.status, OutputStatus::Same | OutputStatus::Differs))
+        );
+        if found_unspent || picked_tx.is_none() {
+            picked_tx = Some(tx.clone());
+            merged_utxo = Some(outcome);
+            if found_unspent {
+                break;
+            }
         }
-    };
+    }
 
     let _ = tokio::time::timeout(QUERY_TIMEOUT, client.statequery().send_release()).await;
     client.abort().await;
 
-    (Some(era), merged_pparams, merged_utxo, None)
+    (Some(era), merged_pparams, picked_tx, merged_utxo, None)
 }
 
 /// Queries protocol parameters and optionally UTxOs using pallas before 12/10 (`1cc2fe8ba`).

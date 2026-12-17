@@ -433,7 +433,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       }
       if (pp.before.kind === "ok") {
         const b = pp.before.value;
-        ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim reply (" + b.fields_decoded + " of 54 fields, Plutus V4 dropped):" }));
+        ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim reply (" + b.fields_decoded + " of 54 fields, key 3 in unknown):" }));
         ppChildren.push(el("div", { className: "verbatim", textContent: b.verbatim }));
       } else {
         ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim error:" }));
@@ -445,7 +445,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       const u = n.utxo;
       const uChildren = [
         el("div", { className: "pair-head" }, [el("span", { textContent: "Recent transaction UTxO check (#920)" })]),
-        el("div", { className: "who", textContent: "Block " + u.block_index.toLocaleString() + " at slot " + u.block_slot.toLocaleString() + ", tx " + u.tx_hash }),
+        el("div", { className: "who", textContent: u.source + " at slot " + u.block_slot.toLocaleString() + ", tx " + u.tx_hash }),
       ];
       if (u.merged.kind === "ok") {
         const fmtOut = (o) => {
