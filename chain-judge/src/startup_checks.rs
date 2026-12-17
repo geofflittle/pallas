@@ -1,14 +1,25 @@
-//! Startup checks for merged Dijkstra UTxO scripts (#920) and UTxO RPC governance and parameter update mapping (#924).
+//! Startup checks for merged Dijkstra UTxO scripts (#920), UTxO RPC mapping (#924), validation parameters (#923) and reward account order (#922).
 
 use std::borrow::Cow;
 
 use base_pallas_network::miniprotocols::localstate::queries_v16 as base_q;
 use pallas_codec::minicbor;
 use pallas_network::miniprotocols::localstate::queries_v16::dijkstra as merged_q;
-use pallas_primitives::dijkstra;
-use pallas_traverse::{MultiEraGovAction, MultiEraParamUpdate};
+use pallas_primitives::{
+    alonzo::{ExUnitPrices, ExUnits, RationalNumber},
+    conway::{DRepVotingThresholds, PoolVotingThresholds},
+    dijkstra,
+};
+use pallas_traverse::{Era, MultiEraGovAction, MultiEraParamUpdate, MultiEraTx};
 use pallas_utxorpc::v1beta::spec::cardano as u5c_v1beta;
 use pallas_utxorpc::{LedgerContext, TxoRef, UtxoMap};
+use pallas_validate::{
+    phase1::validate_tx,
+    utils::{
+        CertState, DijkstraProtParams, Environment, MultiEraProtocolParameters, UTxOs,
+        ValidationError,
+    },
+};
 use serde::Serialize;
 
 use crate::node::QueryOutcome;
@@ -38,11 +49,35 @@ pub struct GovernanceMapCheck {
     pub before_status: &'static str,
 }
 
+/// Startup check of holding Dijkstra protocol parameters in `pallas-validate` (#923).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DijkstraParamsCheck {
+    pub protocol_version: usize,
+    pub leios_committee_size: u16,
+    pub peras_cert_boost: u16,
+    pub dijkstra_tx_outcome: String,
+    pub conway_tx_outcome: String,
+    pub before_status: &'static str,
+}
+
+/// Startup comparison of ordering raw reward accounts on Before 12/10 and Merged (#922).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RewardOrderCheck {
+    pub accounts_total: usize,
+    pub before_matched: usize,
+    pub merged_matched: usize,
+    pub expected_order: Vec<String>,
+    pub before_order: Vec<String>,
+    pub merged_order: Vec<String>,
+}
+
 /// All startup capability checks computed once when the server boots.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StartupChecks {
     pub utxo_scripts: UtxoScriptsCheck,
     pub governance_map: GovernanceMapCheck,
+    pub dijkstra_params: DijkstraParamsCheck,
+    pub reward_order: RewardOrderCheck,
 }
 
 #[derive(Clone)]
@@ -192,11 +227,269 @@ pub fn check_governance_map() -> GovernanceMapCheck {
     }
 }
 
-/// Runs the startup checks for UTxO script decoding and UTxO RPC Dijkstra mapping.
+fn ratio(numerator: u64, denominator: u64) -> RationalNumber {
+    RationalNumber {
+        numerator,
+        denominator,
+    }
+}
+
+fn reward_account(header: u8, fill: u8) -> Vec<u8> {
+    let mut account = vec![fill; 29];
+    account[0] = header;
+    account
+}
+
+/// Builds a Conway transaction CBOR holding the given reward accounts in its withdrawal map.
+fn conway_tx_with_withdrawals(accounts: &[Vec<u8>]) -> Vec<u8> {
+    let mut map_entries = String::new();
+    for account in accounts {
+        map_entries.push_str("581d");
+        map_entries.push_str(&hex::encode(account));
+        map_entries.push_str("0a");
+    }
+    let map_header = format!("{:02x}", 0xa0 + accounts.len());
+    hex::decode(format!(
+        "84a400d9010281825820{}000180021903e805{}{}a0f5f6",
+        "11".repeat(32),
+        map_header,
+        map_entries,
+    ))
+    .expect("valid Conway withdrawal transaction hex")
+}
+
+/// Runs the #923 validation check by holding `DijkstraProtParams` and calling `validate_tx`.
+pub fn check_dijkstra_params() -> DijkstraParamsCheck {
+    let leios_committee_size = 900;
+    let peras_cert_boost = 0;
+    let pp = MultiEraProtocolParameters::Dijkstra(DijkstraProtParams {
+        system_start: "2026-09-07T00:00:00Z".parse().expect("valid system start"),
+        epoch_length: 21_600,
+        slot_length: 2,
+        minfee_a: 44,
+        minfee_b: 155_381,
+        max_block_body_size: 90_112,
+        max_transaction_size: 16_384,
+        max_block_header_size: 1_100,
+        key_deposit: 2_000_000,
+        pool_deposit: 500_000_000,
+        desired_number_of_stake_pools: 500,
+        protocol_version: (12, 0),
+        min_pool_cost: 170_000_000,
+        ada_per_utxo_byte: 4_310,
+        cost_models_for_script_languages: dijkstra::CostModels {
+            plutus_v1: None,
+            plutus_v2: None,
+            plutus_v3: None,
+            plutus_v4: None,
+            unknown: Default::default(),
+        },
+        execution_costs: ExUnitPrices {
+            mem_price: ratio(577, 10_000),
+            step_price: ratio(721, 10_000_000),
+        },
+        max_tx_ex_units: ExUnits {
+            mem: 14_000_000,
+            steps: 10_000_000_000,
+        },
+        max_block_ex_units: ExUnits {
+            mem: 62_000_000,
+            steps: 20_000_000_000,
+        },
+        max_value_size: 5_000,
+        collateral_percentage: 150,
+        max_collateral_inputs: 3,
+        expansion_rate: ratio(3, 1_000),
+        treasury_growth_rate: ratio(1, 5),
+        maximum_epoch: 18,
+        pool_pledge_influence: ratio(3, 10),
+        pool_voting_thresholds: PoolVotingThresholds {
+            motion_no_confidence: ratio(51, 100),
+            committee_normal: ratio(51, 100),
+            committee_no_confidence: ratio(51, 100),
+            hard_fork_initiation: ratio(51, 100),
+            security_voting_threshold: ratio(51, 100),
+        },
+        drep_voting_thresholds: DRepVotingThresholds {
+            motion_no_confidence: ratio(67, 100),
+            committee_normal: ratio(67, 100),
+            committee_no_confidence: ratio(3, 5),
+            update_constitution: ratio(3, 4),
+            hard_fork_initiation: ratio(3, 5),
+            pp_network_group: ratio(67, 100),
+            pp_economic_group: ratio(67, 100),
+            pp_technical_group: ratio(67, 100),
+            pp_governance_group: ratio(3, 4),
+            treasury_withdrawal: ratio(67, 100),
+        },
+        min_committee_size: 7,
+        committee_term_limit: 146,
+        governance_action_validity_period: 6,
+        governance_action_deposit: 100_000_000_000,
+        drep_deposit: 500_000_000,
+        drep_inactivity_period: 20,
+        minfee_refscript_cost_per_byte: ratio(15, 1),
+        max_ref_script_size_per_block: 1_048_576,
+        max_ref_script_size_per_tx: 204_800,
+        ref_script_cost_stride: 25_600,
+        ref_script_cost_multiplier: ratio(6, 5),
+        max_pledge_leverage: None,
+        min_pool_margin: ratio(3, 200),
+        leios_announcement_period_length: 1_000,
+        leios_vote_period_length: 4_000,
+        leios_diffusion_period_length: 7_000,
+        leios_committee_size,
+        leios_quorum_stake_threshold: ratio(3, 4),
+        max_endorser_block_references_size: 12_500_000,
+        max_endorser_block_txs_size: 12_500_000,
+        max_endorser_block_ex_units: ExUnits {
+            mem: 2_000_000_000,
+            steps: 2_000_000_000_000,
+        },
+        max_ref_script_size_per_endorser_block: 1_048_576,
+        peras_min_candidate_block_age: 0,
+        peras_healing_factor: ratio(1, 1),
+        peras_cert_boost,
+        peras_target_committee_size: 0,
+        peras_bootstrap_round: None,
+        peras_quorum_threshold_safety_margin: ratio(0, 1),
+        ref_inputs_cost_per_multi_asset_byte: 0,
+        ref_inputs_cost_per_datum_byte: 0,
+    });
+    let protocol_version = pp.protocol_version();
+    let env = Environment {
+        prot_params: pp,
+        prot_magic: 164,
+        block_slot: 0,
+        network_id: 0,
+        acnt: None,
+    };
+
+    let dijkstra_cbor = hex::decode("83a3008001800200a0f6").expect("valid Dijkstra tx hex");
+    let dijkstra_tx = MultiEraTx::decode_for_era(Era::Dijkstra, &dijkstra_cbor)
+        .expect("minimal Dijkstra tx decodes");
+    let dijkstra_tx_outcome = match validate_tx(
+        &dijkstra_tx,
+        0,
+        &env,
+        &UTxOs::new(),
+        &mut CertState::default(),
+    ) {
+        Err(ValidationError::UnsupportedEra) => "UnsupportedEra".to_string(),
+        Err(other) => format!("{other:?}"),
+        Ok(()) => "Ok".to_string(),
+    };
+
+    let conway_cbor = conway_tx_with_withdrawals(&[reward_account(0xe0, 1)]);
+    let conway_tx =
+        MultiEraTx::decode_for_era(Era::Conway, &conway_cbor).expect("minimal Conway tx decodes");
+    let conway_tx_outcome = match validate_tx(
+        &conway_tx,
+        0,
+        &env,
+        &UTxOs::new(),
+        &mut CertState::default(),
+    ) {
+        Err(ValidationError::TxAndProtParamsDiffer) => "TxAndProtParamsDiffer".to_string(),
+        Err(other) => format!("{other:?}"),
+        Ok(()) => "Ok".to_string(),
+    };
+
+    DijkstraParamsCheck {
+        protocol_version,
+        leios_committee_size,
+        peras_cert_boost,
+        dijkstra_tx_outcome,
+        conway_tx_outcome,
+        before_status: "MultiEraProtocolParameters ends at Conway, no Dijkstra variant or unstable feature",
+    }
+}
+
+/// Runs the #922 reward account order check on four accounts across Before 12/10 and Merged.
+pub fn check_reward_order() -> RewardOrderCheck {
+    let testnet_script = reward_account(0xf0, 2);
+    let testnet_key = reward_account(0xe0, 1);
+    let mainnet_script = reward_account(0xf1, 2);
+    let mainnet_key = reward_account(0xe1, 1);
+
+    let label = |raw: &[u8]| -> String {
+        if raw == testnet_script.as_slice() {
+            "testnet script (f002..)".to_string()
+        } else if raw == testnet_key.as_slice() {
+            "testnet key (e001..)".to_string()
+        } else if raw == mainnet_script.as_slice() {
+            "mainnet script (f102..)".to_string()
+        } else if raw == mainnet_key.as_slice() {
+            "mainnet key (e101..)".to_string()
+        } else {
+            hex::encode(raw)
+        }
+    };
+
+    let expected_order = vec![
+        label(&testnet_script),
+        label(&testnet_key),
+        label(&mainnet_script),
+        label(&mainnet_key),
+    ];
+
+    let tx_cbor = conway_tx_with_withdrawals(&[
+        testnet_script.clone(),
+        testnet_key.clone(),
+        mainnet_script.clone(),
+        mainnet_key.clone(),
+    ]);
+
+    let base_tx = base_pallas_traverse::MultiEraTx::decode_for_era(
+        base_pallas_traverse::Era::Conway,
+        &tx_cbor,
+    )
+    .expect("base Conway withdrawal tx decodes");
+    let before_order: Vec<String> = base_tx
+        .withdrawals_sorted_set()
+        .into_iter()
+        .map(|(raw, _)| label(raw))
+        .collect();
+
+    let merged_tx = MultiEraTx::decode_for_era(Era::Conway, &tx_cbor)
+        .expect("merged Conway withdrawal tx decodes");
+    let merged_withdrawals = merged_tx.withdrawals();
+    let mut merged_accounts: Vec<&[u8]> = merged_withdrawals
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|(raw, _)| raw)
+        .collect();
+    merged_accounts.sort_by(|a, b| pallas_traverse::withdrawals::cmp_reward_accounts(a, b));
+    let merged_order: Vec<String> = merged_accounts.into_iter().map(label).collect();
+
+    let before_matched = before_order
+        .iter()
+        .zip(&expected_order)
+        .filter(|(a, b)| a == b)
+        .count();
+    let merged_matched = merged_order
+        .iter()
+        .zip(&expected_order)
+        .filter(|(a, b)| a == b)
+        .count();
+
+    RewardOrderCheck {
+        accounts_total: expected_order.len(),
+        before_matched,
+        merged_matched,
+        expected_order,
+        before_order,
+        merged_order,
+    }
+}
+
+/// Runs all startup capability checks for merged Dijkstra features.
 pub fn run() -> StartupChecks {
     StartupChecks {
         utxo_scripts: check_utxo_scripts(),
         governance_map: check_governance_map(),
+        dijkstra_params: check_dijkstra_params(),
+        reward_order: check_reward_order(),
     }
 }
 
@@ -243,5 +536,29 @@ mod tests {
             "ParamUpdate (Plutus V4 cost model: 2 params)"
         );
         assert!(!g.before_status.is_empty());
+    }
+
+    #[test]
+    fn dijkstra_params_check_holds_pv12_and_reports_unsupported_era() {
+        let checks = run();
+        let p = &checks.dijkstra_params;
+        assert_eq!(p.protocol_version, 12);
+        assert_eq!(p.leios_committee_size, 900);
+        assert_eq!(p.dijkstra_tx_outcome, "UnsupportedEra");
+        assert_eq!(p.conway_tx_outcome, "TxAndProtParamsDiffer");
+        assert!(!p.before_status.is_empty());
+    }
+
+    #[test]
+    fn reward_order_check_compares_before_byte_order_with_merged_ledger_order() {
+        let checks = run();
+        let r = &checks.reward_order;
+        assert_eq!(r.accounts_total, 4);
+        assert_eq!(r.before_matched, 0);
+        assert_eq!(r.merged_matched, 4);
+        assert_eq!(r.merged_order, r.expected_order);
+        assert_ne!(r.before_order, r.expected_order);
+        assert!(r.before_order[0].starts_with("testnet key"));
+        assert!(r.merged_order[0].starts_with("testnet script"));
     }
 }
