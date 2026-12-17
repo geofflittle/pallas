@@ -3,6 +3,8 @@
 use serde::Serialize;
 
 use crate::chain::Counts;
+use crate::detail::Agreement;
+use crate::generated::GENERATED;
 use crate::ladder::{LADDER, Step};
 use crate::leios::LeiosState;
 use crate::node::{NodeState, QueryOutcome};
@@ -156,7 +158,7 @@ pub fn merged_cards(
         let (_, gen_below, gen_at) = ladder_measure(914, "Generated values");
         CapabilityCard {
             number: 2,
-            capability: "Read every field of a Dijkstra header and its Leios fields.",
+            capability: "Read a Dijkstra header's version info and the new parameter update keys.",
             before: CardReading {
                 value: match hv_below {
                     Cell::NotAvailable { .. } => "No header version".to_string(),
@@ -178,19 +180,33 @@ pub fn merged_cards(
     };
 
     let card3 = {
-        let (step, gen_below, gen_at) = ladder_measure(875, "Generated values");
+        let (step, _, _) = ladder_measure(875, "Generated values");
+        let pr875_values: Vec<_> = GENERATED
+            .values
+            .iter()
+            .filter(|v| v.base.as_ref().is_some_and(|b| b.pr == 875))
+            .collect();
+        let total = pr875_values.len();
+        let now_pass = pr875_values
+            .iter()
+            .filter(|v| v.agreement == Agreement::Same)
+            .count();
         CapabilityCard {
             number: 3,
-            capability: "Read indefinite length Dijkstra arrays and chunked tag 24 bytes.",
+            capability: "Read Dijkstra lists and byte strings written in pieces.",
             before: CardReading {
-                value: recorded_pair(gen_below),
-                note: Some("7 refused before #875".to_string()),
+                value: format!("0 of {}", fmt_num(total)),
+                note: Some("indefinite length arrays, chunked tag 24 bytes".to_string()),
                 tone: CardTone::Fail,
             },
             now: CardReading {
-                value: recorded_pair(gen_at),
-                note: Some("all generated values match".to_string()),
-                tone: CardTone::Pass,
+                value: format!("{} of {}", fmt_num(now_pass), fmt_num(total)),
+                note: Some(format!("all {} match cardano-ledger", fmt_num(now_pass))),
+                tone: if now_pass == total {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
             },
             prs: vec![875],
             provenance: format!("recorded {}", step.date),
@@ -395,7 +411,7 @@ pub fn merged_cards(
         let (step, tf_below, tf_at) = ladder_measure(915, "Transaction fields");
         CapabilityCard {
             number: 7,
-            capability: "Read Dijkstra transaction body fields and nested sub transaction datums.",
+            capability: "Read eight more Dijkstra transaction fields and top level transaction datums for sub transactions.",
             before: CardReading {
                 value: recorded_pair(tf_below),
                 note: Some("keys 7, 11, 21, 22, 24 to 27".to_string()),
@@ -590,8 +606,32 @@ mod tests {
         }
         assert_eq!(cards[0].before.value, "0 of 3");
         assert_eq!(cards[0].now.value, "2 of 3");
+        assert_eq!(
+            cards[1].capability,
+            "Read a Dijkstra header's version info and the new parameter update keys."
+        );
+        assert_eq!(
+            cards[2].capability,
+            "Read Dijkstra lists and byte strings written in pieces."
+        );
+        assert_eq!(cards[2].before.value, "0 of 7");
+        assert_eq!(cards[2].now.value, "7 of 7");
+        let card3_note = cards[2].before.note.as_deref().unwrap_or("");
+        assert!(
+            card3_note.contains("indefinite length arrays"),
+            "{card3_note}"
+        );
+        assert!(card3_note.contains("chunked tag 24 bytes"), "{card3_note}");
         assert_eq!(cards[4].before.value, "0 of 2");
         assert_eq!(cards[4].now.value, "2 of 2");
+        assert_eq!(
+            cards[6].capability,
+            "Read eight more Dijkstra transaction fields and top level transaction datums for sub transactions."
+        );
+        assert_eq!(
+            cards[6].before.note.as_deref(),
+            Some("keys 7, 11, 21, 22, 24 to 27")
+        );
         assert_eq!(cards[7].now.value, "2 of 2 mapped");
     }
 

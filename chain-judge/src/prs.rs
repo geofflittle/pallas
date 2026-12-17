@@ -111,7 +111,7 @@ pub fn list() -> Vec<PrItem> {
             "feat(traverse): read Dijkstra transaction fields and sub transactions",
             "2026-12-15",
             "merged 2026-12-15",
-            "Reads Dijkstra transaction body fields and top level datums for nested sub transactions.",
+            "Reads eight more Dijkstra transaction fields and top level datums for sub transactions.",
             Some("#live-feed"),
         ),
         (
