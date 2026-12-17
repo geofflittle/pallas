@@ -8,7 +8,7 @@ use crate::follow::Followed;
 use crate::judge::Judgement;
 use crate::leios::LeiosState;
 use crate::node::NodeState;
-use crate::prs::{PRS, PrItem};
+use crate::prs::{PRS, PrItem, TXPIPE_PRS, TxpipePr};
 use crate::startup_checks::StartupChecks;
 use crate::txbuilder::TxBuilderComparison;
 
@@ -45,6 +45,7 @@ pub struct View {
     pub scoreboard: Vec<Row>,
     pub utxorpc_v1: Cell,
     pub prs: &'static [PrItem],
+    pub txpipe_prs: &'static [TxpipePr],
     pub node: NodeState,
     pub leios: LeiosState,
     pub startup: StartupChecks,
@@ -150,6 +151,7 @@ pub fn view(
         scoreboard,
         utxorpc_v1,
         prs: &PRS,
+        txpipe_prs: TXPIPE_PRS,
         node,
         leios,
         startup,
@@ -205,6 +207,13 @@ pub(crate) mod tests {
         assert_eq!(v["error"], json!(null));
         assert_eq!(v["node"]["kind"], json!("disconnected"));
         assert_eq!(v["prs"].as_array().unwrap().len(), 14);
+        let txpipe_nums: Vec<u64> = v["txpipe_prs"]
+            .as_array()
+            .expect("txpipe_prs array in /state")
+            .iter()
+            .map(|p| p["number"].as_u64().unwrap())
+            .collect();
+        assert_eq!(txpipe_nums, vec![921, 926, 927, 928, 933]);
     }
 
     #[test]
@@ -296,6 +305,23 @@ pub(crate) mod tests {
             .and_then(|s| s.split("</thead>").next())
             .unwrap();
         assert!(!feed_head.contains("UTxO RPC v1"), "{feed_head}");
+        assert!(
+            page.contains("<h3>Also merged on this branch by txpipe</h3>"),
+            "missing txpipe merged PRs heading"
+        );
+        assert!(
+            page.contains("id=\"txpipe-prs\""),
+            "missing txpipe PR list container"
+        );
+        let milestone = page
+            .split("<p class=\"milestone\">")
+            .nth(1)
+            .and_then(|s| s.split("</p>").next())
+            .unwrap();
+        assert!(
+            !milestone.to_lowercase().contains("our"),
+            "source line must not claim whole branch is our work: {milestone}"
+        );
     }
 
     #[test]

@@ -36,6 +36,49 @@ pub struct PrItem {
     pub recorded: Option<PrRecorded>,
 }
 
+/// One pull request merged on upstream `dijkstra` by txpipe since 12/10.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct TxpipePr {
+    pub number: u32,
+    pub title: &'static str,
+    pub date: &'static str,
+    pub author: &'static str,
+}
+
+/// The five pull requests merged on upstream `dijkstra` by txpipe since 12/10.
+pub const TXPIPE_PRS: &[TxpipePr] = &[
+    TxpipePr {
+        number: 921,
+        title: "fix(network2): gate the Leios mini-protocols on N2N v16, with four-field v16 version data",
+        date: "2026-12-15",
+        author: "scarmuega",
+    },
+    TxpipePr {
+        number: 926,
+        title: "refactor(primitives): make EndorserBlock a newtype",
+        date: "2026-12-16",
+        author: "scarmuega",
+    },
+    TxpipePr {
+        number: 927,
+        title: "fix(traverse): find a top level datum from a Dijkstra sub transaction",
+        date: "2026-12-16",
+        author: "scarmuega",
+    },
+    TxpipePr {
+        number: 928,
+        title: "fix(traverse): write a Dijkstra transaction back in the form it was read in",
+        date: "2026-12-16",
+        author: "scarmuega",
+    },
+    TxpipePr {
+        number: 933,
+        title: "fix(network): use the codec's array helpers in the shared native script reader",
+        date: "2026-12-16",
+        author: "scarmuega",
+    },
+];
+
 /// The 14 pull requests, merged since 12/10 first and open after.
 pub static PRS: LazyLock<Vec<PrItem>> = LazyLock::new(list);
 
@@ -273,6 +316,15 @@ mod tests {
             assert!(!rec.measures.is_empty());
             assert!(rec.measures.iter().all(|m| m.differs));
         }
+    }
+
+    #[test]
+    fn lists_all_five_txpipe_merged_prs_with_author_and_dates() {
+        let nums: Vec<u32> = TXPIPE_PRS.iter().map(|p| p.number).collect();
+        assert_eq!(nums, vec![921, 926, 927, 928, 933]);
+        assert!(TXPIPE_PRS.iter().all(|p| p.author == "scarmuega"));
+        assert!(TXPIPE_PRS.iter().all(|p| !p.title.is_empty()));
+        assert!(TXPIPE_PRS.iter().all(|p| p.date.starts_with("2026-12-")));
     }
 
     #[test]
