@@ -418,7 +418,8 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     const parts = [];
     const checked = n.checked_at_ms !== null ? "Last queried " + ago(n.checked_at_ms) + "." : "Waiting for first query.";
     const eraText = n.era !== null ? " Current era index " + n.era + "." : "";
-    parts.push(el("div", { className: "note", textContent: "Socket " + n.socket + "." + eraText + " " + checked }));
+    const label = n.checked_at_ms !== null && n.error === null ? "Local node connected." : "Local node configured.";
+    parts.push(el("div", { className: "note", textContent: label + eraText + " " + checked }));
     if (n.error !== null) {
       parts.push(el("div", { className: "error", textContent: "Node query error (retried): " + n.error }));
     }

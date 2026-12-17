@@ -23,7 +23,7 @@ async fn main() {
     let txbuilder = Arc::new(build_comparison());
     let shared = Arc::new(Mutex::new(Followed::default()));
     let node_state = match &config.node_socket {
-        Some(path) => NodeState::configured(path.clone()),
+        Some(_) => NodeState::configured(),
         None => NodeState::Disconnected,
     };
     let node = Arc::new(Mutex::new(node_state));

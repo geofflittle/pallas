@@ -114,9 +114,8 @@ pub enum NodeState {
 
 impl NodeState {
     /// Initial state for a configured socket before the first poll completes.
-    pub fn configured(socket: String) -> Self {
+    pub fn configured() -> Self {
         NodeState::Connected(Box::new(NodeSnapshot {
-            socket,
             checked_at_ms: None,
             era: None,
             error: None,
@@ -129,7 +128,6 @@ impl NodeState {
 /// The newest local state query results from one socket.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NodeSnapshot {
-    pub socket: String,
     pub checked_at_ms: Option<u64>,
     pub era: Option<u16>,
     pub error: Option<String>,
@@ -720,10 +718,9 @@ async fn poll_once(socket: &str, magic: u64, candidates: Vec<RecentTx>) -> NodeS
         _ => None,
     };
     NodeSnapshot {
-        socket: socket.to_string(),
         checked_at_ms,
         era,
-        error: merged_err,
+        error: merged_err.map(|e| redact_socket(socket, &e)),
         pparams,
         utxo,
     }
@@ -746,7 +743,7 @@ async fn query_merged(
     let mut client = match connect {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => {
-            let msg = format!("connect: {e}");
+            let msg = redact_socket(socket, &format!("connect: {e}"));
             return (
                 None,
                 QueryOutcome::Error {
@@ -888,7 +885,7 @@ async fn query_before(
     let mut client = match connect {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => {
-            let msg = format!("connect: {e}");
+            let msg = redact_socket(socket, &format!("connect: {e}"));
             return (
                 QueryOutcome::Error {
                     message: msg.clone(),
@@ -1016,6 +1013,15 @@ fn build_before_txins(tx: &RecentTx) -> Result<base_q::TxIns, String> {
         });
     }
     Ok(set)
+}
+
+/// Replaces the configured local socket path in an error string so it never appears in `/state` or on the page.
+fn redact_socket(socket: &str, message: &str) -> String {
+    if socket.is_empty() {
+        message.to_string()
+    } else {
+        message.replace(socket, "local node socket")
+    }
 }
 
 /// Flattens a timeout wrapped result into a plain error string.
@@ -1146,5 +1152,18 @@ mod tests {
             .expect("fixtures hold at least one transaction with outputs");
         assert!(!found.outputs.is_empty());
         assert_eq!(found.tx_hash.len(), 64);
+    }
+
+    #[test]
+    fn node_state_json_omits_socket_path() {
+        let state = NodeState::configured();
+        let json = serde_json::to_value(&state).unwrap();
+        assert!(json.get("socket").is_none(), "{json}");
+        let raw = serde_json::to_string(&state).unwrap();
+        assert!(!raw.contains("/tmp/"), "{raw}");
+        assert_eq!(
+            redact_socket("/tmp/secret.socket", "connect /tmp/secret.socket: refused"),
+            "connect local node socket: refused"
+        );
     }
 }
