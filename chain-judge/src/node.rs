@@ -171,6 +171,8 @@ pub struct MergedPParams {
 pub struct BeforePParams {
     pub protocol_version: Option<String>,
     pub fields_decoded: usize,
+    pub named_cost_models: usize,
+    pub unknown_cost_models: usize,
     pub cost_models: Vec<CostModelLength>,
     pub verbatim: String,
 }
@@ -180,6 +182,7 @@ pub struct BeforePParams {
 pub struct PParamsComparison {
     pub merged: QueryOutcome<MergedPParams>,
     pub before: QueryOutcome<BeforePParams>,
+    pub before_summary: String,
 }
 
 /// One recent transaction read from a followed block or endorser block, with its outputs.
@@ -236,6 +239,7 @@ pub struct UtxoComparison {
     pub tx_hash: String,
     pub merged: QueryOutcome<Vec<ComparedOutput>>,
     pub before: QueryOutcome<BeforeUtxo>,
+    pub before_summary: String,
 }
 
 /// Summarizes the merged Dijkstra protocol parameters reply.
@@ -313,10 +317,53 @@ pub fn summarize_merged_pparams(pp: &merged_q::ProtocolParam) -> MergedPParams {
     }
 }
 
+/// Counts how many of the 31 optional fields of `base_q::ProtocolParam` are populated.
+fn count_before_pparams_fields(pp: &base_q::ProtocolParam) -> usize {
+    [
+        pp.minfee_a.is_some(),
+        pp.minfee_b.is_some(),
+        pp.max_block_body_size.is_some(),
+        pp.max_transaction_size.is_some(),
+        pp.max_block_header_size.is_some(),
+        pp.key_deposit.is_some(),
+        pp.pool_deposit.is_some(),
+        pp.maximum_epoch.is_some(),
+        pp.desired_number_of_stake_pools.is_some(),
+        pp.pool_pledge_influence.is_some(),
+        pp.expansion_rate.is_some(),
+        pp.treasury_growth_rate.is_some(),
+        pp.protocol_version.is_some(),
+        pp.min_pool_cost.is_some(),
+        pp.ada_per_utxo_byte.is_some(),
+        pp.cost_models_for_script_languages.is_some(),
+        pp.execution_costs.is_some(),
+        pp.max_tx_ex_units.is_some(),
+        pp.max_block_ex_units.is_some(),
+        pp.max_value_size.is_some(),
+        pp.collateral_percentage.is_some(),
+        pp.max_collateral_inputs.is_some(),
+        pp.pool_voting_thresholds.is_some(),
+        pp.drep_voting_thresholds.is_some(),
+        pp.min_committee_size.is_some(),
+        pp.committee_term_limit.is_some(),
+        pp.governance_action_validity_period.is_some(),
+        pp.governance_action_deposit.is_some(),
+        pp.drep_deposit.is_some(),
+        pp.drep_inactivity_period.is_some(),
+        pp.minfee_refscript_cost_per_byte.is_some(),
+    ]
+    .into_iter()
+    .filter(|present| *present)
+    .count()
+}
+
 /// Summarizes the Before 12/10 protocol parameters reply verbatim.
 pub fn summarize_before_pparams(pp: &base_q::ProtocolParam) -> BeforePParams {
     let protocol_version = pp.protocol_version.map(|(maj, min)| format!("{maj}.{min}"));
+    let fields_decoded = count_before_pparams_fields(pp);
     let mut cost_models = Vec::new();
+    let mut named_cost_models = 0;
+    let mut unknown_cost_models = 0;
     if let Some(cm) = &pp.cost_models_for_script_languages {
         for (name, model) in [
             ("Plutus V1", &cm.plutus_v1),
@@ -324,6 +371,7 @@ pub fn summarize_before_pparams(pp: &base_q::ProtocolParam) -> BeforePParams {
             ("Plutus V3", &cm.plutus_v3),
         ] {
             if let Some(m) = model {
+                named_cost_models += 1;
                 cost_models.push(CostModelLength {
                     language: name.to_string(),
                     length: m.len(),
@@ -331,6 +379,7 @@ pub fn summarize_before_pparams(pp: &base_q::ProtocolParam) -> BeforePParams {
             }
         }
         for (key, model) in cm.unknown.iter() {
+            unknown_cost_models += 1;
             cost_models.push(CostModelLength {
                 language: format!("Language {key}"),
                 length: model.len(),
@@ -347,19 +396,105 @@ pub fn summarize_before_pparams(pp: &base_q::ProtocolParam) -> BeforePParams {
             .join(", ")
     };
     let verbatim = format!(
-        "Ok(ProtocolParam {{ protocol_version: {:?}, minfee_a: {:?}, minfee_b: {:?}, max_block_body_size: {:?}, max_transaction_size: {:?}, cost_models: [{}], fields: 31 of 54 }})",
+        "Ok(ProtocolParam {{ protocol_version: {:?}, minfee_a: {:?}, minfee_b: {:?}, max_block_body_size: {:?}, max_transaction_size: {:?}, cost_models: [{}], fields: {} of 54 }})",
         pp.protocol_version,
         pp.minfee_a,
         pp.minfee_b,
         pp.max_block_body_size,
         pp.max_transaction_size,
-        models_desc
+        models_desc,
+        fields_decoded
     );
     BeforePParams {
         protocol_version,
-        fields_decoded: 31,
+        fields_decoded,
+        named_cost_models,
+        unknown_cost_models,
         cost_models,
         verbatim,
+    }
+}
+
+/// Describes the Before 12/10 protocol parameters result in plain counts beside Merged.
+pub fn summarize_before_pparams_comparison(
+    merged: &QueryOutcome<MergedPParams>,
+    before: &QueryOutcome<BeforePParams>,
+) -> String {
+    let QueryOutcome::Ok { value: b } = before else {
+        return "Query returned an error before decoding protocol parameters.".to_string();
+    };
+    let total = match merged {
+        QueryOutcome::Ok { value: m } => m.fields_decoded,
+        QueryOutcome::Error { .. } => 54,
+    };
+    if let QueryOutcome::Ok { value: m } = merged
+        && b.fields_decoded == m.fields_decoded
+        && b.cost_models == m.cost_models
+    {
+        return format!(
+            "Reads all {total} parameters and the same cost models as Merged, with no difference."
+        );
+    }
+    let dropped = total.saturating_sub(b.fields_decoded);
+    let named_word = if b.named_cost_models == 1 {
+        "cost model"
+    } else {
+        "cost models"
+    };
+    if b.unknown_cost_models > 0 {
+        format!(
+            "Reads {} of {} parameters, dropping {}, with {} named {} and {} unnamed.",
+            b.fields_decoded,
+            total,
+            dropped,
+            b.named_cost_models,
+            named_word,
+            b.unknown_cost_models
+        )
+    } else {
+        format!(
+            "Reads {} of {} parameters, dropping {}, with {} named {}.",
+            b.fields_decoded, total, dropped, b.named_cost_models, named_word
+        )
+    }
+}
+
+/// Describes the Before 12/10 UTxO result in plain counts beside Merged.
+pub fn summarize_before_utxo_comparison(
+    merged: &QueryOutcome<Vec<ComparedOutput>>,
+    before: &QueryOutcome<BeforeUtxo>,
+) -> String {
+    let QueryOutcome::Ok { value: b } = before else {
+        return "Query returned an error on this transaction.".to_string();
+    };
+    let QueryOutcome::Ok { value: m_items } = merged else {
+        let word = if b.returned == 1 { "output" } else { "outputs" };
+        return format!("Returned {} {}.", b.returned, word);
+    };
+    let mut merged_node: Vec<&OutputSummary> = m_items
+        .iter()
+        .filter_map(|o| o.from_node.as_ref())
+        .collect();
+    merged_node.sort_by_key(|o| o.index);
+    let mut before_node: Vec<&OutputSummary> = b.outputs.iter().collect();
+    before_node.sort_by_key(|o| o.index);
+    if merged_node == before_node {
+        if b.returned == 0 {
+            "Returns the same 0 unspent outputs as Merged, with no difference on this transaction."
+                .to_string()
+        } else {
+            let word = if b.returned == 1 { "output" } else { "outputs" };
+            format!(
+                "Reads the same {} {} as Merged, with no difference on this transaction.",
+                b.returned, word
+            )
+        }
+    } else {
+        format!(
+            "Returns {} of {} unspent outputs, differing from Merged on this transaction.",
+            b.returned,
+            merged_node.len()
+        )
     }
 }
 
@@ -703,18 +838,25 @@ async fn poll_once(socket: &str, magic: u64, candidates: Vec<RecentTx>) -> NodeS
             )
         }
     };
+    let before_pparams_summary =
+        summarize_before_pparams_comparison(&merged_pparams, &before_pparams);
     let pparams = Some(PParamsComparison {
         merged: merged_pparams,
         before: before_pparams,
+        before_summary: before_pparams_summary,
     });
     let utxo = match (picked_tx, merged_utxo, before_utxo) {
-        (Some(tx), Some(merged), Some(before)) => Some(UtxoComparison {
-            source: tx.source,
-            block_slot: tx.block_slot,
-            tx_hash: tx.tx_hash,
-            merged,
-            before,
-        }),
+        (Some(tx), Some(merged), Some(before)) => {
+            let before_summary = summarize_before_utxo_comparison(&merged, &before);
+            Some(UtxoComparison {
+                source: tx.source,
+                block_slot: tx.block_slot,
+                tx_hash: tx.tx_hash,
+                merged,
+                before,
+                before_summary,
+            })
+        }
         _ => None,
     };
     NodeSnapshot {
@@ -1165,5 +1307,75 @@ mod tests {
             redact_socket("/tmp/secret.socket", "connect /tmp/secret.socket: refused"),
             "connect local node socket: refused"
         );
+    }
+
+    #[test]
+    fn before_pparams_summary_states_live_counts_and_notices_equal_answers() {
+        let merged_pp: merged_q::ProtocolParam = minicbor::decode(PPARAMS_FIXTURE).unwrap();
+        let before_pp: base_q::ProtocolParam = minicbor::decode(PPARAMS_FIXTURE).unwrap();
+        let merged = QueryOutcome::Ok {
+            value: summarize_merged_pparams(&merged_pp),
+        };
+        let before = QueryOutcome::Ok {
+            value: summarize_before_pparams(&before_pp),
+        };
+        let summary = summarize_before_pparams_comparison(&merged, &before);
+        assert!(summary.contains("31 of 54"), "{summary}");
+        assert!(summary.contains("23"), "{summary}");
+        assert!(summary.contains("3 named"), "{summary}");
+        assert!(summary.contains("1 unnamed"), "{summary}");
+        assert!(!summary.contains("Ok("), "{summary}");
+
+        let same_before = QueryOutcome::Ok {
+            value: BeforePParams {
+                protocol_version: Some("12.0".to_string()),
+                fields_decoded: 54,
+                named_cost_models: 4,
+                unknown_cost_models: 0,
+                cost_models: match &merged {
+                    QueryOutcome::Ok { value } => value.cost_models.clone(),
+                    QueryOutcome::Error { .. } => unreachable!(),
+                },
+                verbatim: "raw".to_string(),
+            },
+        };
+        let same_summary = summarize_before_pparams_comparison(&merged, &same_before);
+        assert!(same_summary.contains("no difference"), "{same_summary}");
+    }
+
+    #[test]
+    fn before_utxo_summary_claims_no_difference_when_outputs_match_merged() {
+        let block = vec![out(0, 2_000_000), out(1, 5_000_000)];
+        let node = vec![(0, out(0, 2_000_000))];
+        let merged = QueryOutcome::Ok {
+            value: compare_outputs(&block, &node),
+        };
+        let same_before = QueryOutcome::Ok {
+            value: BeforeUtxo {
+                returned: 1,
+                outputs: vec![out(0, 2_000_000)],
+                verbatim: "Ok(1 UTxOs returned)".to_string(),
+            },
+        };
+        let same_summary = summarize_before_utxo_comparison(&merged, &same_before);
+        assert!(same_summary.contains("same 1 output"), "{same_summary}");
+        assert!(same_summary.contains("no difference"), "{same_summary}");
+        assert!(!same_summary.contains("Ok("), "{same_summary}");
+
+        let diff_before = QueryOutcome::Ok {
+            value: BeforeUtxo {
+                returned: 1,
+                outputs: vec![out(0, 1_999_999)],
+                verbatim: "Ok(1 UTxOs returned)".to_string(),
+            },
+        };
+        let diff_summary = summarize_before_utxo_comparison(&merged, &diff_before);
+        assert!(diff_summary.contains("differing"), "{diff_summary}");
+
+        let err_before: QueryOutcome<BeforeUtxo> = QueryOutcome::Error {
+            message: "decode failed".to_string(),
+        };
+        let err_summary = summarize_before_utxo_comparison(&merged, &err_before);
+        assert!(err_summary.contains("error"), "{err_summary}");
     }
 }
