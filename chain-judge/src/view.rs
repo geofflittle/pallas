@@ -222,14 +222,16 @@ pub(crate) mod tests {
             .map(|p| p["number"].as_u64().unwrap())
             .collect();
         assert_eq!(txpipe_nums, vec![921, 926, 927, 928, 933]);
-        let outside_nums: Vec<u64> = v["outside_dijkstra_prs"]
+        let outside = v["outside_dijkstra_prs"]
             .as_array()
-            .expect("outside_dijkstra_prs array in /state")
+            .expect("outside_dijkstra_prs array in /state");
+        let outside_nums: Vec<u64> = outside
             .iter()
-            .flat_map(|p| p["numbers"].as_array().unwrap().iter())
-            .map(|n| n.as_u64().unwrap())
+            .map(|p| p["number"].as_u64().unwrap())
             .collect();
-        assert_eq!(outside_nums, vec![916, 929, 930, 931, 932, 934, 935, 936]);
+        assert_eq!(outside_nums, vec![916]);
+        assert!(outside[0].get("state").is_none());
+        assert!(outside[0].get("numbers").is_none());
         assert!(v["startup"]["reward_order"].get("before_matched").is_none());
         assert!(v["startup"]["reward_order"].get("before_order").is_none());
         assert_eq!(
@@ -318,6 +320,14 @@ pub(crate) mod tests {
             page.contains("id=\"outside-dijkstra-prs\""),
             "missing outside Dijkstra PR list container"
         );
+        let outside_fn = page
+            .split("function outsidePrRow(p)")
+            .nth(1)
+            .and_then(|s| s.split("function prCompactRow").next())
+            .expect("outsidePrRow exists");
+        assert!(outside_fn.contains("p.number"), "{outside_fn}");
+        assert!(!outside_fn.contains("p.numbers"), "{outside_fn}");
+        assert!(!outside_fn.contains("p.state"), "{outside_fn}");
         assert!(
             rule(page, ".card-grid").contains("repeat(3, minmax(0, 1fr))"),
             "desktop card grid fits three cards to a row"

@@ -79,60 +79,20 @@ pub const TXPIPE_PRS: &[TxpipePr] = &[
     },
 ];
 
-/// One pull request on `txpipe/pallas` `main` outside Dijkstra since 12/10.
+/// One pull request merged on `txpipe/pallas` `main` outside Dijkstra since 12/10.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct OutsidePr {
-    pub numbers: &'static [u32],
-    pub state: PrState,
+    pub number: u32,
     pub author: &'static str,
     pub summary: &'static str,
 }
 
-/// Pull requests merged or open on `txpipe/pallas` `main` since 12/10 outside Dijkstra.
-pub const OUTSIDE_DIJKSTRA_PRS: &[OutsidePr] = &[
-    OutsidePr {
-        numbers: &[916],
-        state: PrState::Merged,
-        author: "SupernaviX",
-        summary: "Upgrades ed25519-dalek from v2 to v3 past a known vulnerability.",
-    },
-    OutsidePr {
-        numbers: &[929],
-        state: PrState::Merged,
-        author: "txpipe",
-        summary: "Decodes definite and indefinite native scripts in pallas-network UTxO replies.",
-    },
-    OutsidePr {
-        numbers: &[930],
-        state: PrState::Merged,
-        author: "txpipe",
-        summary: "Adds optional BLS12-381 group and pairing operations to pallas-crypto.",
-    },
-    OutsidePr {
-        numbers: &[931],
-        state: PrState::Merged,
-        author: "txpipe",
-        summary: "Adds SHA, Keccak, RIPEMD digests and optional secp256k1 verification to pallas-crypto.",
-    },
-    OutsidePr {
-        numbers: &[932, 934],
-        state: PrState::Merged,
-        author: "txpipe",
-        summary: "Adds experimental pallas-plutus with UPLC syntax types, flat decoding and CBOR script decoding.",
-    },
-    OutsidePr {
-        numbers: &[935],
-        state: PrState::Open,
-        author: "txpipe",
-        summary: "Adds UPLC costing functions, memory size measures and cost models to pallas-plutus.",
-    },
-    OutsidePr {
-        numbers: &[936],
-        state: PrState::Open,
-        author: "txpipe",
-        summary: "Adds an iterative UPLC CEK evaluator and conformance harness to pallas-plutus.",
-    },
-];
+/// Pull requests merged on `txpipe/pallas` `main` since 12/10 outside Dijkstra.
+pub const OUTSIDE_DIJKSTRA_PRS: &[OutsidePr] = &[OutsidePr {
+    number: 916,
+    author: "SupernaviX",
+    summary: "Upgrades ed25519-dalek from v2 to v3 past a known vulnerability.",
+}];
 
 /// The 15 pull requests, merged since 12/10 first and open after.
 pub static PRS: LazyLock<Vec<PrItem>> = LazyLock::new(list);
@@ -400,35 +360,15 @@ mod tests {
     }
 
     #[test]
-    fn lists_all_outside_dijkstra_main_prs_with_short_summaries() {
-        let nums: Vec<u32> = OUTSIDE_DIJKSTRA_PRS
-            .iter()
-            .flat_map(|p| p.numbers.iter().copied())
-            .collect();
-        assert_eq!(nums, vec![916, 929, 930, 931, 932, 934, 935, 936]);
-        let merged: Vec<u32> = OUTSIDE_DIJKSTRA_PRS
-            .iter()
-            .filter(|p| p.state == PrState::Merged)
-            .flat_map(|p| p.numbers.iter().copied())
-            .collect();
-        let open: Vec<u32> = OUTSIDE_DIJKSTRA_PRS
-            .iter()
-            .filter(|p| p.state == PrState::Open)
-            .flat_map(|p| p.numbers.iter().copied())
-            .collect();
-        assert_eq!(merged, vec![916, 929, 930, 931, 932, 934]);
-        assert_eq!(open, vec![935, 936]);
+    fn lists_outside_dijkstra_main_prs_with_short_summaries() {
+        let nums: Vec<u32> = OUTSIDE_DIJKSTRA_PRS.iter().map(|p| p.number).collect();
+        assert_eq!(nums, vec![916]);
         assert_eq!(OUTSIDE_DIJKSTRA_PRS[0].author, "SupernaviX");
-        assert!(
-            OUTSIDE_DIJKSTRA_PRS[1..]
-                .iter()
-                .all(|p| p.author == "txpipe")
-        );
         for item in OUTSIDE_DIJKSTRA_PRS {
             assert!(
                 short_sentence(item.summary),
-                "{:?}: {}",
-                item.numbers,
+                "#{}: {}",
+                item.number,
                 item.summary
             );
         }

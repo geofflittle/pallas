@@ -398,11 +398,9 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
   }
 
   function outsidePrRow(p) {
-    const nums = p.numbers.flatMap((n, idx) => (idx === 0 ? [prLink(n)] : [", ", prLink(n)]));
-    const stateCls = p.state === "merged" ? "badge merged" : "badge open";
     return el("li", {}, [
-      el("span", { className: "pr-num" }, nums),
-      el("span", { className: stateCls, textContent: p.state }),
+      el("span", { className: "pr-num" }, [prLink(p.number)]),
+      el("span", { className: "badge merged", textContent: "merged" }),
       el("span", { className: "outside-author", textContent: p.author }),
       el("span", { className: "outside-summary", textContent: p.summary }),
     ]);
