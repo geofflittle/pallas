@@ -7,6 +7,7 @@ pub mod generated;
 pub mod judge;
 pub mod ladder;
 pub mod marks;
+pub mod node;
 pub mod prs;
 pub mod serve;
 pub mod view;

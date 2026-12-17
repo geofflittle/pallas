@@ -198,7 +198,11 @@ dependencies = [
  "axum",
  "hex",
  "pallas-codec 1.5.1 (git+https://github.com/txpipe/pallas?rev=e5714a924640c306c940bb0c18a3ee2b837add80)",
- "pallas-network",
+ "pallas-crypto 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
+ "pallas-crypto 1.5.1 (git+https://github.com/txpipe/pallas?rev=e5714a924640c306c940bb0c18a3ee2b837add80)",
+ "pallas-network 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
+ "pallas-network 1.5.1 (git+https://github.com/txpipe/pallas?rev=e5714a924640c306c940bb0c18a3ee2b837add80)",
+ "pallas-primitives 1.5.1 (git+https://github.com/txpipe/pallas?rev=e5714a924640c306c940bb0c18a3ee2b837add80)",
  "pallas-traverse 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
  "pallas-traverse 1.5.1 (git+https://github.com/geofflittle/pallas?rev=3428bbdbf6c3d05c25293eb12c8fa993b85e63c5)",
  "pallas-traverse 1.5.1 (git+https://github.com/txpipe/pallas?rev=e5714a924640c306c940bb0c18a3ee2b837add80)",
@@ -863,6 +867,23 @@ dependencies = [
  "rand_core 0.10.1",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "pallas-network"
+version = "1.5.1"
+source = "git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c#1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c"
+dependencies = [
+ "byteorder",
+ "hex",
+ "itertools 0.14.0",
+ "pallas-codec 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
+ "pallas-crypto 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
+ "rand",
+ "socket2",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

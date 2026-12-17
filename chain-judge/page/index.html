@@ -56,6 +56,9 @@
   .pr-recorded td, .pr-recorded th { font-size: 13px; padding: 3px 6px; }
   .pr-recorded tr.differs td { background: #eef6ee; font-weight: 600; color: var(--ink); }
   .pr-recorded .absent { font-style: italic; color: var(--muted); font-weight: 400; }
+  .kv td { font-size: 14px; }
+  .kv td:first-child { color: var(--muted); width: 220px; }
+  .verbatim { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #eef0f2; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
   .base-values td { font-size: 14px; overflow-wrap: anywhere; }
   .fold { margin-top: 6px; font: inherit; font-size: 13px; color: #1f5fa8; background: none; border: 0; padding: 0; cursor: pointer; }
   details summary { cursor: pointer; color: #1f5fa8; margin: 8px 0; }
@@ -94,6 +97,12 @@
   <h2 id="prs-section">Last seven days in txpipe/pallas</h2>
   <p class="note">Ten merged PRs and four open PRs, with links to their live sections below.</p>
   <div id="prs" class="pr-list"></div>
+
+  <section id="node">
+    <h2>Live node queries</h2>
+    <p class="note">Queries protocol parameters and recent UTxOs over a local node socket every minute.</p>
+    <div id="node-body">Connecting.</div>
+  </section>
 
   <h2>Live feed</h2>
   <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
@@ -135,9 +144,10 @@
   </details>
 
   <h2>Run it yourself</h2>
-  <p>One Rust program follows IOG's relay and checks each block with pallas:</p>
-  <pre>cargo run --release --manifest-path chain-judge/Cargo.toml</pre>
-  <p class="note">It serves this page at http://127.0.0.1:8164/ from a repository not yet public.</p>
+  <p>Open the node socket and start the Rust program with the socket flag:</p>
+  <pre>./chain-judge/node-socket.sh /tmp/musashi-node.socket
+cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp/musashi-node.socket</pre>
+  <p class="note">It serves this page at http://127.0.0.1:8164/ and also works without a socket.</p>
 </main>
 <script>
   let view = null;
@@ -384,6 +394,78 @@
     s.replaceChildren(...parts);
   }
 
+  function renderNode(n) {
+    const box = document.getElementById("node-body");
+    if (!n || n.kind === "disconnected") {
+      box.replaceChildren(el("p", { className: "note", textContent: "No local node socket is connected." }));
+      return;
+    }
+    const parts = [];
+    const checked = n.checked_at_ms !== null ? "Last queried " + ago(n.checked_at_ms) + "." : "Waiting for first query.";
+    const eraText = n.era !== null ? " Current era index " + n.era + "." : "";
+    parts.push(el("div", { className: "note", textContent: "Socket " + n.socket + "." + eraText + " " + checked }));
+    if (n.error !== null) {
+      parts.push(el("div", { className: "error", textContent: "Node query error (retried): " + n.error }));
+    }
+    if (n.pparams !== null) {
+      const pp = n.pparams;
+      const ppChildren = [el("div", { className: "pair-head" }, [el("span", { textContent: "Protocol parameters (#919, #873)" })])];
+      if (pp.merged.kind === "ok") {
+        const m = pp.merged.value;
+        ppChildren.push(el("div", { className: "who", textContent: "Merged (" + view.merged_revision + "): protocol version " + m.protocol_version + ", " + m.fields_decoded + " Dijkstra fields decoded" }));
+        const rows = m.values.map((kv) => el("tr", {}, [el("td", { textContent: kv.name }), el("td", { className: "mono", textContent: kv.value })]));
+        const cmText = m.cost_models.map((c) => c.language + ": " + c.length + " params").join(", ");
+        rows.push(el("tr", {}, [el("td", { textContent: "Plutus cost models (#873)" }), el("td", { className: "mono", textContent: cmText })]));
+        ppChildren.push(el("table", { className: "kv" }, [el("tbody", {}, rows)]));
+      } else {
+        ppChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + pp.merged.message }));
+      }
+      if (pp.before.kind === "ok") {
+        const b = pp.before.value;
+        ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim reply (" + b.fields_decoded + " of 54 fields, Plutus V4 dropped):" }));
+        ppChildren.push(el("div", { className: "verbatim", textContent: b.verbatim }));
+      } else {
+        ppChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim error:" }));
+        ppChildren.push(el("div", { className: "verbatim fail", textContent: pp.before.message }));
+      }
+      parts.push(el("div", { className: "pair" }, ppChildren));
+    }
+    if (n.utxo !== null) {
+      const u = n.utxo;
+      const uChildren = [
+        el("div", { className: "pair-head" }, [el("span", { textContent: "Recent transaction UTxO check (#920)" })]),
+        el("div", { className: "who", textContent: "Block " + u.block_index.toLocaleString() + " at slot " + u.block_slot.toLocaleString() + ", tx " + u.tx_hash }),
+      ];
+      if (u.merged.kind === "ok") {
+        const fmtOut = (o) => {
+          const assets = o.assets.length > 0 ? ", assets " + o.assets.join(", ") : "";
+          return o.lovelace.toLocaleString() + " lovelace, addr " + o.address.slice(0, 24) + "..., datum " + o.datum + ", script " + o.script_ref + assets;
+        };
+        for (const item of u.merged.value) {
+          const badge = item.status === "same" ? el("span", { className: "pass", textContent: "same" })
+            : item.status === "spent" ? el("span", { className: "wait", textContent: "spent" })
+            : el("span", { className: "fail", textContent: "differs" });
+          uChildren.push(el("div", { className: "who" }, ["Output #" + item.index + " ", badge]));
+          uChildren.push(el("div", { className: "v", textContent: "Block: " + fmtOut(item.from_block) }));
+          uChildren.push(el("div", { className: "v", textContent: "Node:  " + (item.from_node ? fmtOut(item.from_node) : "already spent") }));
+        }
+      } else {
+        uChildren.push(el("div", { className: "who fail", textContent: "Merged error: " + u.merged.message }));
+      }
+      if (u.before.kind === "ok") {
+        uChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim reply:" }));
+        uChildren.push(el("div", { className: "verbatim", textContent: u.before.value.verbatim }));
+      } else {
+        uChildren.push(el("div", { className: "who", textContent: "Before 12/10 (" + view.base_revision + ") verbatim error:" }));
+        uChildren.push(el("div", { className: "verbatim fail", textContent: u.before.message }));
+      }
+      parts.push(el("div", { className: "pair" }, uChildren));
+    } else if (n.error === null) {
+      parts.push(el("div", { className: "note", textContent: "Waiting for a block with a transaction to query its outputs." }));
+    }
+    box.replaceChildren(...parts);
+  }
+
   function render(v) {
     view = v;
     const mergedLink = document.getElementById("merged-link");
@@ -401,6 +483,7 @@
         pr(r.pr),
       ])));
     document.getElementById("prs").replaceChildren(...v.prs.map(prCard));
+    renderNode(v.node);
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

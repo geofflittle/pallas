@@ -6,6 +6,7 @@ use pallas_network::miniprotocols::Point;
 use serde::Serialize;
 
 use crate::judge::{Judgement, Link, Mapping, Reading, block_slot_and_previous, judge};
+use crate::node::{RecentTx, recent_tx_from_block};
 
 /// The judgements of the blocks followed so far, in chain order, with the bytes of the newest blocks and of the newest certifying block.
 #[derive(Clone, Debug)]
@@ -63,6 +64,14 @@ impl Chain {
     /// The index of the newest block that carries a Leios certificate.
     pub fn latest_certifying(&self) -> Option<usize> {
         self.latest_certifying.as_ref().map(|(index, _)| *index)
+    }
+
+    /// The newest transaction with outputs found among the blocks whose bytes are kept.
+    pub fn latest_transaction(&self) -> Option<RecentTx> {
+        self.kept
+            .iter()
+            .rev()
+            .find_map(|(index, bytes)| recent_tx_from_block(*index, bytes))
     }
 
     /// Judges a block that extends the chain and links its predecessor to the previous block hash in its header.

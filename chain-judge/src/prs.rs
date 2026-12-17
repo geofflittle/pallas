@@ -59,7 +59,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-15",
             "Preserves Plutus V4 and every other cost model across genesis loading and node queries.",
-            None,
+            Some("#node"),
         ),
         (
             875,
@@ -73,7 +73,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-15",
             "Queries all 54 Dijkstra protocol parameters and Plutus V4 cost models from a node.",
-            None,
+            Some("#node"),
         ),
         (
             876,
@@ -94,7 +94,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Merged,
             "merged 2026-12-16",
             "Queries Dijkstra UTxOs from a node, including Plutus V4 and guard reference scripts.",
-            None,
+            Some("#node"),
         ),
         (
             924,

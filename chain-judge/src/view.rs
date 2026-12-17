@@ -6,6 +6,7 @@ use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
 use crate::generated::GENERATED;
 use crate::judge::Judgement;
+use crate::node::NodeState;
 use crate::prs::{PRS, PrItem};
 
 /// The merged upstream pallas revision the manifest pins.
@@ -36,6 +37,7 @@ pub struct View {
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
     pub prs: &'static [PrItem],
+    pub node: NodeState,
     pub feed: Vec<FeedRow>,
 }
 
@@ -78,7 +80,7 @@ pub struct FeedRow {
 }
 
 /// The page's view of the followed chain.
-pub fn view(followed: &Followed, relay: &str) -> View {
+pub fn view(followed: &Followed, node: NodeState, relay: &str) -> View {
     let c = followed.chain.counts();
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
@@ -153,6 +155,7 @@ pub fn view(followed: &Followed, relay: &str) -> View {
         error: followed.error.clone(),
         scoreboard,
         prs: &PRS,
+        node,
         feed,
     }
 }
@@ -185,9 +188,13 @@ pub(crate) mod tests {
         }
     }
 
+    fn snapshot() -> serde_json::Value {
+        serde_json::to_value(view(&followed(), NodeState::Disconnected, "relay:3001")).unwrap()
+    }
+
     #[test]
     fn the_snapshot_holds_the_followed_state() {
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         assert_eq!(v["merged_revision"], json!("e5714a924"));
         assert_eq!(v["base_revision"], json!("1cc2fe8ba"));
         assert_eq!(v["pr835_revision"], json!("3428bbdbf"));
@@ -195,12 +202,13 @@ pub(crate) mod tests {
         assert_eq!(v["at_tip"], json!(true));
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
+        assert_eq!(v["node"]["kind"], json!("disconnected"));
         assert_eq!(v["prs"].as_array().unwrap().len(), 14);
     }
 
     #[test]
     fn the_snapshot_holds_before_merged_and_open_pr_cells() {
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         let cells = v["scoreboard"]
             .as_array()
             .unwrap()
@@ -250,7 +258,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_row_has_a_short_title_and_one_short_sentence() {
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         for row in v["scoreboard"].as_array().unwrap() {
             let title = row["title"].as_str().unwrap();
             assert!((1..=3).contains(&words(title)), "{title}");
@@ -370,7 +378,7 @@ pub(crate) mod tests {
             .find_map(|l| l.strip_prefix("base="))
             .unwrap();
         assert!(base.starts_with(GENERATED_RECORDED_REVISION));
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         let run = v["scoreboard"][3]["merged"]["run"].as_str().unwrap();
         assert!(run.contains(GENERATED_RECORDED_REVISION));
         assert!(run.contains(GENERATED_RECORDED_DATE));
@@ -379,13 +387,13 @@ pub(crate) mod tests {
 
     #[test]
     fn the_snapshot_names_the_newest_certifying_block() {
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         assert_eq!(v["latest_certifying"], json!(1));
     }
 
     #[test]
     fn the_feed_lists_the_newest_judgement_first() {
-        let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
+        let v = snapshot();
         let indexes: Vec<u64> = v["feed"]
             .as_array()
             .unwrap()

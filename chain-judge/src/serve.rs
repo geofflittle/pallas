@@ -16,15 +16,17 @@ use crate::detail::{Detail, detail};
 use crate::follow::Shared;
 use crate::generated::{GENERATED, Generated};
 use crate::judge::Judgement;
+use crate::node::SharedNode;
 use crate::view::{View, view};
 
 /// The page, one HTML file that reads the stream.
 const PAGE: &str = include_str!("../page/index.html");
 
-/// What every request reads: the followed chain, its change signal and the relay it follows.
+/// What every request reads: the followed chain, node query snapshot, change signal and relay address.
 #[derive(Clone)]
 pub struct Served {
     pub shared: Shared,
+    pub node: SharedNode,
     pub changed: watch::Receiver<()>,
     pub relay: String,
 }
@@ -42,7 +44,9 @@ pub fn router(served: Served) -> Router {
 
 /// The view of the followed chain now.
 fn current(served: &Served) -> View {
-    view(&served.shared.lock().unwrap(), &served.relay)
+    let followed = served.shared.lock().unwrap();
+    let node = served.node.lock().unwrap().clone();
+    view(&followed, node, &served.relay)
 }
 
 async fn state(State(served): State<Served>) -> Json<View> {
