@@ -2,12 +2,14 @@
 
 use serde::Serialize;
 
+use crate::cards::{CapabilityCard, merged_cards, review_cards};
 use crate::chain::KEPT_BLOCKS;
 use crate::follow::Followed;
 use crate::judge::Judgement;
 use crate::leios::LeiosState;
 use crate::node::NodeState;
 use crate::prs::{PRS, PrItem};
+use crate::startup_checks::StartupChecks;
 use crate::txbuilder::TxBuilderComparison;
 
 /// The merged upstream pallas revision the manifest pins.
@@ -38,11 +40,14 @@ pub struct View {
     pub tip_height: Option<u64>,
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
+    pub new_cards: Vec<CapabilityCard>,
+    pub review_cards: Vec<CapabilityCard>,
     pub scoreboard: Vec<Row>,
     pub utxorpc_v1: Cell,
     pub prs: &'static [PrItem],
     pub node: NodeState,
     pub leios: LeiosState,
+    pub startup: StartupChecks,
     pub txbuilder: TxBuilderComparison,
     pub feed: Vec<FeedRow>,
 }
@@ -89,10 +94,13 @@ pub fn view(
     followed: &Followed,
     node: NodeState,
     leios: LeiosState,
+    startup: StartupChecks,
     txbuilder: TxBuilderComparison,
     relay: &str,
 ) -> View {
     let c = followed.chain.counts();
+    let new_cards = merged_cards(&c, &node, &leios, &startup);
+    let review_cards = review_cards(&c, &txbuilder);
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
         of: c.blocks,
@@ -137,11 +145,14 @@ pub fn view(
         tip_height: followed.tip_height,
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
+        new_cards,
+        review_cards,
         scoreboard,
         utxorpc_v1,
         prs: &PRS,
         node,
         leios,
+        startup,
         txbuilder,
         feed,
     }
@@ -173,6 +184,7 @@ pub(crate) mod tests {
             &followed(),
             NodeState::Disconnected,
             LeiosState::default(),
+            crate::startup_checks::run(),
             crate::txbuilder::build_comparison(),
             "relay:3001",
         ))

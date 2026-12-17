@@ -9,6 +9,7 @@ use chain_judge::follow::{Followed, follow};
 use chain_judge::leios::{LeiosState, follow_leios};
 use chain_judge::node::{NodeState, parse_args, poll_node};
 use chain_judge::serve::{Served, router};
+use chain_judge::startup_checks;
 use chain_judge::txbuilder::build_comparison;
 use tokio::sync::watch;
 
@@ -20,6 +21,7 @@ async fn main() {
         std::process::exit(2);
     });
 
+    let startup = Arc::new(startup_checks::run());
     let txbuilder = Arc::new(build_comparison());
     let shared = Arc::new(Mutex::new(Followed::default()));
     let node_state = match &config.node_socket {
@@ -66,6 +68,7 @@ async fn main() {
             shared,
             node,
             leios,
+            startup,
             txbuilder,
             changed: receiver,
             relay: config.relay,

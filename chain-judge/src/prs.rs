@@ -28,6 +28,8 @@ pub struct PrRecorded {
 pub struct PrItem {
     pub number: u32,
     pub state: PrState,
+    pub title: &'static str,
+    pub date: &'static str,
     pub detail: &'static str,
     pub summary: &'static str,
     pub section: Option<&'static str>,
@@ -39,10 +41,21 @@ pub static PRS: LazyLock<Vec<PrItem>> = LazyLock::new(list);
 
 /// Builds the 14 pull requests with the 12/10 recorded counts for #914, #911, #875 and #915.
 pub fn list() -> Vec<PrItem> {
-    let entries: [(u32, PrState, &str, &str, Option<&str>); 14] = [
+    type PrRow = (
+        u32,
+        PrState,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    );
+    let entries: [PrRow; 14] = [
         (
             914,
             PrState::Merged,
+            "feat(primitives): vendor the Dijkstra CDDL of cardano-ledger 7e72138b",
+            "2026-12-10",
             "merged 2026-12-10",
             "Reads Dijkstra header version info, updated endorser announcements and parameter update keys 49 to 56.",
             Some("#live-feed"),
@@ -50,6 +63,8 @@ pub fn list() -> Vec<PrItem> {
         (
             911,
             PrState::Merged,
+            "fix(traverse): hash a Dijkstra header over its body bytes and signature",
+            "2026-12-14",
             "merged 2026-12-14",
             "Hashes each Dijkstra header over body and signature bytes to match the next header.",
             Some("#scoreboard-section"),
@@ -57,6 +72,8 @@ pub fn list() -> Vec<PrItem> {
         (
             873,
             PrState::Merged,
+            "fix(configs,network,primitives): keep every cost model",
+            "2026-12-15",
             "merged 2026-12-15",
             "Encodes unknown cost models and loads Plutus V3, V4 and unknown models from genesis.",
             Some("#node"),
@@ -64,6 +81,8 @@ pub fn list() -> Vec<PrItem> {
         (
             875,
             PrState::Merged,
+            "fix(primitives): decode Dijkstra blocks the ledger accepts",
+            "2026-12-15",
             "merged 2026-12-15",
             "Decodes indefinite length Dijkstra certificates, transactions, governance actions and chunked datums or reference scripts.",
             Some("#generated"),
@@ -71,6 +90,8 @@ pub fn list() -> Vec<PrItem> {
         (
             919,
             PrState::Merged,
+            "feat(network): decode the Dijkstra pparams reply as unstable",
+            "2026-12-15",
             "merged 2026-12-15",
             "Queries all 54 Dijkstra protocol parameters with a named Plutus V4 cost model field.",
             Some("#node"),
@@ -78,6 +99,8 @@ pub fn list() -> Vec<PrItem> {
         (
             876,
             PrState::Merged,
+            "feat(network2): write the LeiosFetch messages of current nodes as unstable",
+            "2026-12-15",
             "merged 2026-12-15",
             "Writes the current LeiosFetch wire format for endorser blocks and transaction bitmaps.",
             Some("#leios"),
@@ -85,6 +108,8 @@ pub fn list() -> Vec<PrItem> {
         (
             915,
             PrState::Merged,
+            "feat(traverse): read Dijkstra transaction fields and sub transactions",
+            "2026-12-15",
             "merged 2026-12-15",
             "Reads Dijkstra transaction body fields and top level datums for nested sub transactions.",
             Some("#live-feed"),
@@ -92,6 +117,8 @@ pub fn list() -> Vec<PrItem> {
         (
             920,
             PrState::Merged,
+            "feat(network): decode Dijkstra UTxO replies as unstable",
+            "2026-12-16",
             "merged 2026-12-16",
             "Queries Dijkstra UTxOs from a node, including Plutus V4 and guard reference scripts.",
             Some("#node"),
@@ -99,6 +126,8 @@ pub fn list() -> Vec<PrItem> {
         (
             924,
             PrState::Merged,
+            "refactor(utxorpc): share the v1alpha and v1beta mapper bodies",
+            "2026-12-16",
             "merged 2026-12-16",
             "Shares v1alpha and v1beta mappers and adds Dijkstra governance and shared parameter update methods.",
             None,
@@ -106,6 +135,8 @@ pub fn list() -> Vec<PrItem> {
         (
             918,
             PrState::Merged,
+            "fix(examples): fetch every transaction a Leios relay offers",
+            "2026-12-16",
             "merged 2026-12-16",
             "Starts Leios examples at the relay tip and fetches every offered endorser block transaction.",
             Some("#leios"),
@@ -113,6 +144,8 @@ pub fn list() -> Vec<PrItem> {
         (
             835,
             PrState::Open,
+            "feat(utxorpc): map Dijkstra blocks onto the v1 schema as unstable",
+            "open, from October",
             "open, from October",
             "Maps Dijkstra blocks, Leios certificates, guards and sub transactions onto UTxO RPC v1.",
             Some("#in-review-v1"),
@@ -120,6 +153,8 @@ pub fn list() -> Vec<PrItem> {
         (
             922,
             PrState::Open,
+            "feat(traverse): order raw reward accounts as the ledger does",
+            "open",
             "open",
             "Orders raw reward accounts as cardano-ledger does for script withdrawal redeemer indexes.",
             None,
@@ -127,6 +162,8 @@ pub fn list() -> Vec<PrItem> {
         (
             923,
             PrState::Open,
+            "feat(validate): add the Dijkstra protocol parameters as unstable",
+            "open",
             "open",
             "Holds Dijkstra, Leios and Peras protocol parameters in pallas-validate under the unstable feature.",
             None,
@@ -134,6 +171,8 @@ pub fn list() -> Vec<PrItem> {
         (
             937,
             PrState::Open,
+            "feat(txbuilder): add a build method that writes redeemers as a map",
+            "open",
             "open",
             "Adds a transaction builder method that encodes redeemers as a CBOR map for PV 12.",
             Some("#txbuilder"),
@@ -142,13 +181,15 @@ pub fn list() -> Vec<PrItem> {
 
     entries
         .into_iter()
-        .map(|(number, state, detail, summary, section)| {
+        .map(|(number, state, title, date, detail, summary, section)| {
             let recorded = matches!(number, 914 | 911 | 875 | 915)
                 .then(|| recorded_for(number))
                 .flatten();
             PrItem {
                 number,
                 state,
+                title,
+                date,
                 detail,
                 summary,
                 section,

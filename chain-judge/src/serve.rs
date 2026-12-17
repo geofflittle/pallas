@@ -19,6 +19,7 @@ use crate::generated::{GENERATED, Generated};
 use crate::judge::Judgement;
 use crate::leios::SharedLeios;
 use crate::node::SharedNode;
+use crate::startup_checks::StartupChecks;
 use crate::txbuilder::TxBuilderComparison;
 use crate::view::{View, view};
 
@@ -31,6 +32,7 @@ pub struct Served {
     pub shared: Shared,
     pub node: SharedNode,
     pub leios: SharedLeios,
+    pub startup: Arc<StartupChecks>,
     pub txbuilder: Arc<TxBuilderComparison>,
     pub changed: watch::Receiver<()>,
     pub relay: String,
@@ -56,6 +58,7 @@ fn current(served: &Served) -> View {
         &followed,
         node,
         leios,
+        (*served.startup).clone(),
         (*served.txbuilder).clone(),
         &served.relay,
     )
