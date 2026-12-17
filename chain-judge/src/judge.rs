@@ -12,6 +12,7 @@ use serde::Serialize;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Judgement {
     pub slot: u64,
+    pub dijkstra: bool,
     pub leios_certificate: Option<bool>,
     pub reading: Reading,
     pub link: Link,
@@ -66,6 +67,7 @@ pub fn judge(block: &[u8], next_previous: Option<&[u8]>) -> Result<Judgement, St
     };
     let mut judgement = Judgement {
         slot,
+        dijkstra: block_is_dijkstra(block),
         leios_certificate: carries_leios_certificate(block),
         reading,
         link: Link::Waiting,
@@ -144,6 +146,12 @@ pub fn mapped_v1(block: &[u8]) -> Result<serde_json::Value, String> {
             Err(format!("panic: {message}"))
         }
     }
+}
+
+/// Whether a block's era wrapper carries the Dijkstra era tag.
+fn block_is_dijkstra(block: &[u8]) -> bool {
+    let mut d = Decoder::new(block);
+    d.array().ok().is_some() && d.u64().ok() == Some(DIJKSTRA_ERA_TAG)
 }
 
 /// Whether a Dijkstra block in its era wrapper carries a Leios certificate, read by position, or `None` when the bytes do not hold that position.

@@ -37,6 +37,10 @@ pub struct Counts {
     pub mapped: usize,
     pub base_decoded: usize,
     pub base_linked: usize,
+    pub dijkstra_blocks: usize,
+    pub dijkstra_linked: usize,
+    pub dijkstra_base_linked: usize,
+    pub dijkstra_waiting: usize,
 }
 
 impl Chain {
@@ -129,6 +133,10 @@ impl Chain {
             mapped: 0,
             base_decoded: 0,
             base_linked: 0,
+            dijkstra_blocks: 0,
+            dijkstra_linked: 0,
+            dijkstra_base_linked: 0,
+            dijkstra_waiting: 0,
         };
         for j in &self.judgements {
             if j.base_hash.is_some() {
@@ -147,6 +155,17 @@ impl Chain {
                 Link::Linked => counts.linked += 1,
                 Link::Broken { .. } => counts.broken += 1,
                 Link::Waiting => counts.waiting += 1,
+            }
+            if j.dijkstra {
+                counts.dijkstra_blocks += 1;
+                if j.base_linked() {
+                    counts.dijkstra_base_linked += 1;
+                }
+                match j.link {
+                    Link::Linked => counts.dijkstra_linked += 1,
+                    Link::Waiting => counts.dijkstra_waiting += 1,
+                    Link::Broken { .. } => {}
+                }
             }
         }
         counts
@@ -202,6 +221,10 @@ mod tests {
             mapped,
             base_decoded: decoded,
             base_linked: 0,
+            dijkstra_blocks: blocks,
+            dijkstra_linked: linked,
+            dijkstra_base_linked: 0,
+            dijkstra_waiting: waiting,
         }
     }
 
@@ -288,5 +311,22 @@ mod tests {
         assert!(chain.block(2).is_none());
         assert_eq!(chain.latest_certifying(), None);
         assert!(chain.block(0).is_some());
+    }
+
+    #[test]
+    fn dijkstra_counts_exclude_blocks_from_earlier_eras() {
+        let b = blocks();
+        let non_dijkstra = hex::decode("82078181830001f6").unwrap();
+        let mut chain = Chain::default();
+        chain.forward(&non_dijkstra).unwrap();
+        for block in &b {
+            chain.forward(block).unwrap();
+        }
+        let c = chain.counts();
+        assert_eq!(c.blocks, 4);
+        assert_eq!(c.dijkstra_blocks, 3);
+        assert_eq!(c.dijkstra_linked, 2);
+        assert_eq!(c.dijkstra_base_linked, 0);
+        assert_eq!(c.dijkstra_waiting, 1);
     }
 }
