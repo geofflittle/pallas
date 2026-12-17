@@ -5,7 +5,7 @@ use std::panic::{self, AssertUnwindSafe};
 
 use pallas_codec::minicbor::data::Type;
 use pallas_traverse::MultiEraBlock;
-use pallas_utxorpc::{LedgerContext, TxoRef, UtxoMap};
+use pr835_pallas_utxorpc::{LedgerContext, TxoRef, UtxoMap};
 use serde::Serialize;
 
 /// What pallas made of one block, and whether its hash is the previous block hash in the next header.
@@ -58,7 +58,7 @@ pub fn judge(block: &[u8], next_previous: Option<&[u8]>) -> Result<Judgement, St
             height: decoded.number(),
             hash: decoded.hash().to_string(),
             transactions: decoded.txs().len(),
-            mapping: map_v1(&decoded),
+            mapping: map_v1(block),
         },
         Err(err) => Reading::Undecoded {
             error: err.to_string(),
@@ -120,18 +120,20 @@ impl LedgerContext for ChainLedger {
     }
 }
 
-/// Whether a decoded block maps onto UTxO RPC v1 and serializes.
-fn map_v1(block: &MultiEraBlock) -> Mapping {
+/// Whether a block decodes and maps onto UTxO RPC v1 at PR #835 and serializes.
+fn map_v1(block: &[u8]) -> Mapping {
     match mapped_v1(block) {
         Ok(_) => Mapping::Mapped,
         Err(error) => Mapping::Failed { error },
     }
 }
 
-/// The UTxO RPC v1 message of a decoded block as JSON, with a panic caught and returned as its message.
-pub fn mapped_v1(block: &MultiEraBlock) -> Result<serde_json::Value, String> {
-    let mapper = pallas_utxorpc::v1::Mapper::new(ChainLedger);
-    match panic::catch_unwind(AssertUnwindSafe(|| mapper.map_block(block))) {
+/// The UTxO RPC v1 message of a block decoded and mapped at PR #835 as JSON, with a panic caught and returned as its message.
+pub fn mapped_v1(block: &[u8]) -> Result<serde_json::Value, String> {
+    let decoded =
+        pr835_pallas_traverse::MultiEraBlock::decode(block).map_err(|e| format!("decode: {e}"))?;
+    let mapper = pr835_pallas_utxorpc::v1::Mapper::new(ChainLedger);
+    match panic::catch_unwind(AssertUnwindSafe(|| mapper.map_block(&decoded))) {
         Ok(mapped) => serde_json::to_value(&mapped).map_err(|e| format!("serialize: {e}")),
         Err(payload) => {
             let message = payload

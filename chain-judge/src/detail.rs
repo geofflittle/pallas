@@ -1,4 +1,4 @@
-//! One block as pallas at the base revision and at the stack head read it, side by side, with the UTxO RPC v1 message the stack head maps it to.
+//! One block as pallas before 12/10 and merged upstream read it, side by side, with the UTxO RPC v1 message from open PR #835.
 
 use serde::Serialize;
 
@@ -202,14 +202,9 @@ pub fn detail(index: usize, judgement: &Judgement, block: &[u8]) -> Detail {
             cause: Cause::Unexplained,
         },
     };
-    let v1 = match pallas_traverse::MultiEraBlock::decode(block) {
-        Ok(decoded) => match mapped_v1(&decoded) {
-            Ok(message) => Message::Mapped { message },
-            Err(error) => Message::Failed { error },
-        },
-        Err(e) => Message::Failed {
-            error: e.to_string(),
-        },
+    let v1 = match mapped_v1(block) {
+        Ok(message) => Message::Mapped { message },
+        Err(error) => Message::Failed { error },
     };
     Detail {
         index,

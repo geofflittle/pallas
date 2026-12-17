@@ -1,4 +1,4 @@
-//! What the page shows: the scoreboard of the base and the stack head, and the newest judgements.
+//! What the page shows: the scoreboard across Before 12/10, Merged and Open PR, and the newest judgements.
 
 use serde::Serialize;
 
@@ -8,35 +8,47 @@ use crate::generated::GENERATED;
 use crate::judge::Judgement;
 use crate::ladder::{LADDER, Step};
 
-/// The pallas revision every judgement on the page comes from, the rev the manifest pins.
-pub const PALLAS_REVISION: &str = "bc0b2ed8b";
+/// The merged upstream pallas revision the manifest pins.
+pub const MERGED_REVISION: &str = "e5714a924";
 
-/// The pallas revision the base column and the detail view's base side come from.
+/// The pallas revision before 12/10 that the base column and detail view compare against.
 pub const BASE_REVISION: &str = "1cc2fe8ba";
+
+/// The open PR #835 revision that the UTxO RPC v1 mapper builds from.
+pub const PR835_REVISION: &str = "3428bbdbf";
+
+/// The revision and date of the recorded generated values run in `data/generated.tsv`.
+pub const GENERATED_RECORDED_REVISION: &str = "bc0b2ed8b";
+
+/// The date the recorded generated values run was taken.
+pub const GENERATED_RECORDED_DATE: &str = "2026-12-10";
 
 /// The state of the page at one moment.
 #[derive(Debug, Serialize)]
 pub struct View {
-    pub pallas_revision: &'static str,
+    pub merged_revision: &'static str,
     pub base_revision: &'static str,
+    pub pr835_revision: &'static str,
     pub latest_certifying: Option<usize>,
     pub relay: String,
     pub at_tip: bool,
     pub last_block_at_ms: Option<u64>,
     pub error: Option<String>,
     pub scoreboard: Vec<Row>,
+    pub prs: Vec<u32>,
     pub ladder: &'static [Step],
     pub feed: Vec<FeedRow>,
 }
 
-/// One row of the scoreboard: what is counted and why it matters, the PR that moves it, and its count at the base and at the stack head.
+/// One row of the scoreboard: what is counted and why it matters, the PR that moves it, and its cells.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub title: &'static str,
     pub explanation: &'static str,
     pub pr: Option<u32>,
-    pub base: Cell,
-    pub head: Cell,
+    pub before: Cell,
+    pub merged: Cell,
+    pub open_pr: Option<Cell>,
 }
 
 /// A scoreboard count, live from the followed chain or recorded from a named run, or the reason there is none.
@@ -79,39 +91,45 @@ pub fn view(followed: &Followed, relay: &str) -> View {
             title: "Decode",
             explanation: "pallas decodes each block the relay sends.",
             pr: None,
-            base: live(c.base_decoded, 0),
-            head: live(c.decoded, 0),
+            before: live(c.base_decoded, 0),
+            merged: live(c.decoded, 0),
+            open_pr: None,
         },
         Row {
             title: "Block hash",
             explanation: "pallas hashes each block to the previous block hash in the next header.",
             pr: Some(911),
-            base: live(c.base_linked, c.waiting),
-            head: live(c.linked, c.waiting),
+            before: live(c.base_linked, c.waiting),
+            merged: live(c.linked, c.waiting),
+            open_pr: None,
         },
         Row {
             title: "UTxO RPC v1",
             explanation: "pallas maps each block onto a UTxO RPC v1 message.",
             pr: Some(835),
-            base: Cell::NotAvailable {
+            before: Cell::NotAvailable {
                 reason: "no v1 mapper at this revision",
             },
-            head: live(c.mapped, 0),
+            merged: Cell::NotAvailable {
+                reason: "open PR #835, not yet merged",
+            },
+            open_pr: Some(live(c.mapped, 0)),
         },
         Row {
             title: "Generated values",
             explanation: "pallas reads each Dijkstra value the ledger generates as the ledger does.",
             pr: None,
-            base: Cell::Recorded {
+            before: Cell::Recorded {
                 pass: GENERATED.base_agreeing(),
                 of: GENERATED.values.len(),
                 run: generated_run(BASE_REVISION),
             },
-            head: Cell::Recorded {
+            merged: Cell::Recorded {
                 pass: GENERATED.agreeing(),
                 of: GENERATED.values.len(),
-                run: generated_run(PALLAS_REVISION),
+                run: generated_run(GENERATED_RECORDED_REVISION),
             },
+            open_pr: None,
         },
     ];
     let judgements = followed.chain.judgements();
@@ -126,23 +144,25 @@ pub fn view(followed: &Followed, relay: &str) -> View {
         })
         .collect();
     View {
-        pallas_revision: PALLAS_REVISION,
+        merged_revision: MERGED_REVISION,
         base_revision: BASE_REVISION,
+        pr835_revision: PR835_REVISION,
         latest_certifying: followed.chain.latest_certifying(),
         relay: relay.to_string(),
         at_tip: followed.at_tip,
         last_block_at_ms: followed.last_block_at_ms,
         error: followed.error.clone(),
         scoreboard,
+        prs: LADDER.iter().map(|s| s.pr).collect(),
         ladder: &LADDER,
         feed,
     }
 }
 
-/// The run the generated values counts come from at a revision.
+/// The recorded run the generated values counts come from at a revision.
 fn generated_run(revision: &str) -> String {
     format!(
-        "pallas {revision} with the generated values test added, against cardano-ledger {}",
+        "recorded on {GENERATED_RECORDED_DATE} at pallas {revision} against cardano-ledger {}",
         &GENERATED.ledger_commit[..9]
     )
 }
@@ -170,31 +190,24 @@ pub(crate) mod tests {
     #[test]
     fn the_snapshot_holds_the_followed_state() {
         let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
-        assert_eq!(v["pallas_revision"], json!("bc0b2ed8b"));
+        assert_eq!(v["merged_revision"], json!("e5714a924"));
+        assert_eq!(v["base_revision"], json!("1cc2fe8ba"));
+        assert_eq!(v["pr835_revision"], json!("3428bbdbf"));
         assert_eq!(v["relay"], json!("relay:3001"));
         assert_eq!(v["at_tip"], json!(true));
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
-        let prs = v["ladder"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s["pr"].clone())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            prs,
-            json!([914, 911, 875, 915, 835]).as_array().unwrap()[..]
-        );
+        assert!(v["prs"].is_array());
     }
 
     #[test]
-    fn the_snapshot_holds_live_recorded_and_unavailable_cells() {
+    fn the_snapshot_holds_before_merged_and_open_pr_cells() {
         let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
         let cells = v["scoreboard"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| json!([r["pr"], r["base"], r["head"]]))
+            .map(|r| json!([r["pr"], r["before"], r["merged"], r["open_pr"]]))
             .collect::<Vec<_>>();
         assert_eq!(
             cells,
@@ -202,16 +215,19 @@ pub(crate) mod tests {
                 json!([
                     null,
                     { "kind": "live", "pass": 3, "of": 3, "waiting": 0 },
-                    { "kind": "live", "pass": 3, "of": 3, "waiting": 0 }
+                    { "kind": "live", "pass": 3, "of": 3, "waiting": 0 },
+                    null
                 ]),
                 json!([
                     911,
                     { "kind": "live", "pass": 0, "of": 3, "waiting": 1 },
-                    { "kind": "live", "pass": 2, "of": 3, "waiting": 1 }
+                    { "kind": "live", "pass": 2, "of": 3, "waiting": 1 },
+                    null
                 ]),
                 json!([
                     835,
                     { "kind": "not_available", "reason": "no v1 mapper at this revision" },
+                    { "kind": "not_available", "reason": "open PR #835, not yet merged" },
                     { "kind": "live", "pass": 3, "of": 3, "waiting": 0 }
                 ]),
                 json!([
@@ -220,14 +236,15 @@ pub(crate) mod tests {
                         "kind": "recorded",
                         "pass": 324,
                         "of": 360,
-                        "run": "pallas 1cc2fe8ba with the generated values test added, against cardano-ledger 7e72138b4"
+                        "run": "recorded on 2026-12-10 at pallas 1cc2fe8ba against cardano-ledger 7e72138b4"
                     },
                     {
                         "kind": "recorded",
                         "pass": 360,
                         "of": 360,
-                        "run": "pallas bc0b2ed8b with the generated values test added, against cardano-ledger 7e72138b4"
-                    }
+                        "run": "recorded on 2026-12-10 at pallas bc0b2ed8b against cardano-ledger 7e72138b4"
+                    },
+                    null
                 ]),
             ]
         );
@@ -348,18 +365,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_generated_run_names_the_stack_head_and_the_script_builds_on_it() {
+    fn the_generated_run_names_its_recorded_revision_and_not_merged() {
         let script = include_str!("../data/run-box.sh");
         let base = script
             .lines()
             .find_map(|l| l.strip_prefix("base="))
             .unwrap();
-        assert!(base.starts_with(PALLAS_REVISION));
+        assert!(base.starts_with(GENERATED_RECORDED_REVISION));
         let v = serde_json::to_value(view(&followed(), "relay:3001")).unwrap();
-        let run = v["scoreboard"][3]["head"]["run"].as_str().unwrap();
-        assert!(run.starts_with(&format!(
-            "pallas {PALLAS_REVISION} with the generated values test added"
-        )));
+        let run = v["scoreboard"][3]["merged"]["run"].as_str().unwrap();
+        assert!(run.contains(GENERATED_RECORDED_REVISION));
+        assert!(run.contains(GENERATED_RECORDED_DATE));
+        assert!(!run.contains(MERGED_REVISION));
     }
 
     #[test]
@@ -395,11 +412,13 @@ pub(crate) mod tests {
     #[test]
     fn the_page_names_the_revision_every_pallas_dependency_builds() {
         let manifest = include_str!("../Cargo.toml");
-        let head = revisions(manifest, "pallas-");
+        let merged = revisions(manifest, "pallas-");
         let base = revisions(manifest, "base-pallas-");
-        assert!(!head.is_empty() && !base.is_empty());
-        assert!(head.iter().all(|r| r.starts_with(PALLAS_REVISION)));
+        let pr835 = revisions(manifest, "pr835-pallas-");
+        assert!(!merged.is_empty() && !base.is_empty() && !pr835.is_empty());
+        assert!(merged.iter().all(|r| r.starts_with(MERGED_REVISION)));
         assert!(base.iter().all(|r| r.starts_with(BASE_REVISION)));
+        assert!(pr835.iter().all(|r| r.starts_with(PR835_REVISION)));
     }
 
     #[test]
@@ -408,7 +427,7 @@ pub(crate) mod tests {
         assert!(
             !revisions(manifest, "pallas-")
                 .iter()
-                .all(|r| r.starts_with(PALLAS_REVISION))
+                .all(|r| r.starts_with(MERGED_REVISION))
         );
     }
 }

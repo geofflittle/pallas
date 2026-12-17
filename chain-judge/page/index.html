@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upstream pallas reads the Musashi chain, live</title>
+<title>Upstream pallas now follows, queries and builds for Dijkstra</title>
 <style>
   :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
@@ -62,8 +62,8 @@
 </head>
 <body>
 <main>
-  <h1>Upstream pallas reads the Musashi chain, live</h1>
-  <p class="milestone">The milestone: upstream pallas decodes, hashes and serves every Dijkstra block the ledger accepts.</p>
+  <h1>Upstream pallas now follows, queries and builds for Dijkstra</h1>
+  <p class="milestone">Ten merged PRs let pallas follow, query and fetch live Dijkstra and Leios data.</p>
   <p class="status" id="status">Connecting.</p>
 
   <h2>Scoreboard</h2>
@@ -71,8 +71,9 @@
     <thead>
       <tr>
         <th>What is checked</th>
-        <th>Before: pallas <a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">dijkstra 1cc2fe8ba</a></th>
-        <th>After: the PR stack at <a id="head-link" href="#">head</a></th>
+        <th>Before 12/10 <span class="kind"><a href="https://github.com/txpipe/pallas/commit/1cc2fe8ba">1cc2fe8ba</a></span></th>
+        <th>Merged <span class="kind"><a id="merged-link" href="#">merged</a></span></th>
+        <th>Open PR <span class="kind"><a id="pr835-link" href="#">#835</a></span></th>
         <th>PR</th>
       </tr>
     </thead>
@@ -96,7 +97,7 @@
 
   <section id="detail" hidden>
     <h2 id="detail-title">Block</h2>
-    <p class="note">Base is pallas <span id="detail-base-rev"></span>, stack head is pallas <span id="detail-head-rev"></span>.</p>
+    <p class="note">Before 12/10 is pallas <span id="detail-base-rev"></span>, merged is pallas <span id="detail-merged-rev"></span>.</p>
     <p class="note">Each revision's hash is checked against the previous block hash in the next header.</p>
     <div id="detail-hash"></div>
     <h2>What each revision reads</h2>
@@ -139,6 +140,9 @@
   }
 
   function cell(c) {
+    if (c === null || c === undefined) {
+      return el("td", {}, [el("span", { className: "kind", textContent: "" })]);
+    }
     if (c.kind === "live") {
       const parts = [el("span", { className: "count " + (c.pass === c.of - c.waiting ? "pass" : "fail"), textContent: c.pass.toLocaleString() + " of " + c.of.toLocaleString() })];
       if (c.waiting > 0) parts.push(el("span", { className: "kind wait", textContent: c.waiting + " waiting for the next block" }));
@@ -265,22 +269,22 @@
     document.getElementById("detail").hidden = false;
     document.getElementById("detail-title").textContent = "Block " + d.index.toLocaleString() + " at slot " + d.slot.toLocaleString();
     document.getElementById("detail-base-rev").textContent = view ? view.base_revision : "";
-    document.getElementById("detail-head-rev").textContent = view ? view.pallas_revision : "";
+    document.getElementById("detail-merged-rev").textContent = view ? view.merged_revision : "";
     const named = d.next_names === null ? "not yet, this is the newest block" : [{ text: d.next_names, differs: false }];
     document.getElementById("detail-hash").replaceChildren(pair("Block hash", "", null, [
       line("Previous block hash in the next header", named),
-      hashLine("Base", d.base),
-      hashLine("Stack head", d.head),
+      hashLine("Before 12/10", d.base),
+      hashLine("Merged", d.head),
     ], d.hash_comparison));
     document.getElementById("detail-fields").replaceChildren(...d.fields.map((f) =>
       pair(f.name, "", f.comparison.kind === "same", [
-        line("Base", f.base === null ? "not read" : f.base),
-        line("Stack head", f.head === null ? "not read" : f.head),
+        line("Before 12/10", f.base === null ? "not read" : f.base),
+        line("Merged", f.head === null ? "not read" : f.head),
       ], f.comparison)));
     const message = d.v1.kind === "mapped" ? [{ text: JSON.stringify(d.v1.message, null, 2), differs: false }] : "does not map: " + d.v1.error;
     document.getElementById("detail-v1").replaceChildren(pair("UTxO RPC v1 message", "", d.v1_comparison.kind === "same", [
-      line("Base", "no v1 mapper at this revision"),
-      line("Stack head", message),
+      line("Before 12/10", "no v1 mapper at this revision"),
+      line("Open PR #835 (" + (view ? view.pr835_revision : "") + ")", message),
     ], d.v1_comparison));
     if (view) document.getElementById("feed").replaceChildren(...view.feed.map(row));
   }
@@ -305,11 +309,11 @@
     const tally = (n) => el("span", { className: "count " + (n === g.values.length ? "pass" : "fail"), textContent: n + " of " + g.values.length });
     const chosen = [...new Set(g.leaves.map((l) => l.value))].join(", ");
     document.getElementById("generated-summary").replaceChildren(
-      "At the stack head ",
+      "Recorded on 2026-12-10 at pallas bc0b2ed8b ",
       tally(same),
       " values read as cardano-ledger ",
       el("a", { href: "https://github.com/IntersectMBO/cardano-ledger/commit/" + g.ledger_commit, textContent: g.ledger_commit.slice(0, 9) }),
-      " reads them. At the base ",
+      " reads them. At Before 12/10 ",
       tally(base),
       " do.",
     );
@@ -342,7 +346,7 @@
   function status() {
     if (!view) return;
     const s = document.getElementById("status");
-    const parts = ["Following ", el("b", { textContent: view.relay }), " with pallas " + view.pallas_revision + ". "];
+    const parts = ["Following ", el("b", { textContent: view.relay }), " with merged pallas " + view.merged_revision + ". "];
     parts.push(view.at_tip ? "At the tip of the chain. " : "Catching up from the first block. ");
     if (view.last_block_at_ms !== null) parts.push("Last block checked " + ago(view.last_block_at_ms) + ".");
     if (view.error !== null) parts.push(el("span", { className: "error", textContent: " The connection failed and is retried: " + view.error }));
@@ -351,11 +355,20 @@
 
   function render(v) {
     view = v;
-    const link = document.getElementById("head-link");
-    link.href = "https://github.com/geofflittle/pallas/commit/" + v.pallas_revision;
-    link.textContent = v.pallas_revision;
+    const mergedLink = document.getElementById("merged-link");
+    mergedLink.href = "https://github.com/txpipe/pallas/commit/" + v.merged_revision;
+    mergedLink.textContent = v.merged_revision;
+    const pr835Link = document.getElementById("pr835-link");
+    pr835Link.href = "https://github.com/geofflittle/pallas/commit/" + v.pr835_revision;
+    pr835Link.textContent = "#835 " + v.pr835_revision;
     document.getElementById("scoreboard").replaceChildren(...v.scoreboard.map((r) =>
-      el("tr", {}, [el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]), cell(r.base), cell(r.head), pr(r.pr)])));
+      el("tr", {}, [
+        el("td", {}, [el("span", { className: "title", textContent: r.title }), el("span", { className: "explain", textContent: r.explanation })]),
+        cell(r.before),
+        cell(r.merged),
+        cell(r.open_pr),
+        pr(r.pr),
+      ])));
     document.getElementById("ladder").replaceChildren(...v.ladder.map(step));
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
