@@ -1,9 +1,10 @@
-//! Startup checks for merged Dijkstra UTxO scripts (#920), UTxO RPC mapping (#924), validation parameters (#923), reward account order (#922) and open PR #938.
+//! Startup checks for merged Dijkstra UTxO scripts (#920), UTxO RPC mapping (#924), validation parameters (#923), reward account order (#922), mempool round trip (#928) and open PR #938.
 
 use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use base_pallas_network::miniprotocols::localstate::queries_v16 as base_q;
+use base_pallas_traverse as base_trv;
 use pallas_codec::minicbor;
 use pallas_network::miniprotocols::localstate::queries_v16::dijkstra as merged_q;
 use pallas_primitives::{
@@ -108,6 +109,33 @@ pub struct UtxoRpcBeforeV1Check {
     pub open_pr_panicked: usize,
 }
 
+/// Outcome of decoding and writing back a Dijkstra mempool transaction at one pallas revision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MempoolRoundTripOutcome {
+    Encoded {
+        bytes_len: usize,
+        array_elements: Option<u64>,
+        matches_input: bool,
+        added_validity_flag: bool,
+        auto_decode_matches_input: bool,
+    },
+    Error {
+        message: String,
+    },
+}
+
+/// Startup check of reading a Dijkstra mempool transaction and writing it back at both revisions (#928).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MempoolRoundTripCheck {
+    pub pr: u32,
+    pub source: &'static str,
+    pub input_bytes_len: usize,
+    pub input_elements: u64,
+    pub before: MempoolRoundTripOutcome,
+    pub merged: MempoolRoundTripOutcome,
+}
+
 /// All startup capability checks computed once when the server boots.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StartupChecks {
@@ -115,6 +143,7 @@ pub struct StartupChecks {
     pub governance_map: GovernanceMapCheck,
     pub dijkstra_params: DijkstraParamsCheck,
     pub reward_order: RewardOrderCheck,
+    pub mempool_roundtrip: MempoolRoundTripCheck,
     pub utxorpc_before_v1: UtxoRpcBeforeV1Check,
 }
 
@@ -809,6 +838,74 @@ pub fn check_utxorpc_before_v1() -> UtxoRpcBeforeV1Check {
     }
 }
 
+/// Reads the definite length of a top level CBOR array.
+fn cbor_array_len(bytes: &[u8]) -> Option<u64> {
+    minicbor::Decoder::new(bytes).array().ok().flatten()
+}
+
+/// Checks whether `encoded` is `input` turned from a three element mempool array into a four element array ending with CBOR true (`0xf5`).
+fn appended_validity_flag(input: &[u8], encoded: &[u8]) -> bool {
+    input.first() == Some(&0x83)
+        && encoded.len() == input.len() + 1
+        && encoded.first() == Some(&0x84)
+        && encoded[1..input.len()] == input[1..]
+        && encoded.last() == Some(&0xf5)
+}
+
+/// Runs the #928 check comparing Dijkstra mempool transaction round trip bytes across both revisions.
+pub fn check_mempool_roundtrip() -> MempoolRoundTripCheck {
+    let input_bytes = hex::decode(include_str!("../fixtures/dijkstra-sub-batch.tx").trim())
+        .expect("valid dijkstra-sub-batch.tx hex");
+    let input_elements = cbor_array_len(&input_bytes).expect("mempool fixture is a CBOR array");
+
+    let before = match base_trv::MultiEraTx::decode_for_era(base_trv::Era::Dijkstra, &input_bytes) {
+        Ok(tx) => {
+            let encoded = tx.encode();
+            let auto_decode_matches_input = base_trv::MultiEraTx::decode(&input_bytes)
+                .ok()
+                .is_some_and(|auto_tx| auto_tx.encode() == input_bytes);
+            MempoolRoundTripOutcome::Encoded {
+                bytes_len: encoded.len(),
+                array_elements: cbor_array_len(&encoded),
+                matches_input: encoded == input_bytes,
+                added_validity_flag: appended_validity_flag(&input_bytes, &encoded),
+                auto_decode_matches_input,
+            }
+        }
+        Err(err) => MempoolRoundTripOutcome::Error {
+            message: err.to_string(),
+        },
+    };
+
+    let merged = match MultiEraTx::decode_for_era(Era::Dijkstra, &input_bytes) {
+        Ok(tx) => {
+            let encoded = tx.encode();
+            let auto_decode_matches_input = MultiEraTx::decode(&input_bytes)
+                .ok()
+                .is_some_and(|auto_tx| auto_tx.encode() == input_bytes);
+            MempoolRoundTripOutcome::Encoded {
+                bytes_len: encoded.len(),
+                array_elements: cbor_array_len(&encoded),
+                matches_input: encoded == input_bytes,
+                added_validity_flag: appended_validity_flag(&input_bytes, &encoded),
+                auto_decode_matches_input,
+            }
+        }
+        Err(err) => MempoolRoundTripOutcome::Error {
+            message: err.to_string(),
+        },
+    };
+
+    MempoolRoundTripCheck {
+        pr: 928,
+        source: "test_data/dijkstra-sub-batch.tx",
+        input_bytes_len: input_bytes.len(),
+        input_elements,
+        before,
+        merged,
+    }
+}
+
 /// Runs all startup capability checks for merged Dijkstra features and open PR #938.
 pub fn run() -> StartupChecks {
     StartupChecks {
@@ -816,6 +913,7 @@ pub fn run() -> StartupChecks {
         governance_map: check_governance_map(),
         dijkstra_params: check_dijkstra_params(),
         reward_order: check_reward_order(),
+        mempool_roundtrip: check_mempool_roundtrip(),
         utxorpc_before_v1: check_utxorpc_before_v1(),
     }
 }
@@ -925,5 +1023,35 @@ mod tests {
         let serialized = serde_json::to_string(u).unwrap();
         assert!(!serialized.contains("unimplemented"), "{serialized}");
         assert!(!serialized.contains("not yet implemented"), "{serialized}");
+    }
+
+    #[test]
+    fn mempool_tx_roundtrip_keeps_three_element_form_on_merged_and_adds_flag_before_12_10() {
+        let checks = run();
+        let m = &checks.mempool_roundtrip;
+        assert_eq!(m.pr, 928);
+        assert_eq!(m.source, "test_data/dijkstra-sub-batch.tx");
+        assert_eq!(m.input_bytes_len, 1152);
+        assert_eq!(m.input_elements, 3);
+        assert_eq!(
+            m.before,
+            MempoolRoundTripOutcome::Encoded {
+                bytes_len: 1153,
+                array_elements: Some(4),
+                matches_input: false,
+                added_validity_flag: true,
+                auto_decode_matches_input: false,
+            }
+        );
+        assert_eq!(
+            m.merged,
+            MempoolRoundTripOutcome::Encoded {
+                bytes_len: 1152,
+                array_elements: Some(3),
+                matches_input: true,
+                added_validity_flag: false,
+                auto_decode_matches_input: true,
+            }
+        );
     }
 }
