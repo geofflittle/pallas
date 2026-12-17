@@ -392,13 +392,32 @@ pub(crate) mod tests {
             .unwrap();
         assert!(base.starts_with(GENERATED_RECORDED_REVISION));
         let page = include_str!("../page/index.html");
-        assert!(page.contains(GENERATED_RECORDED_REVISION));
-        assert!(page.contains(GENERATED_RECORDED_DATE));
-        let generated_line = page
-            .lines()
-            .find(|l| l.contains("Recorded on 2026-12-10"))
+        let section = page
+            .split("<section id=\"generated\">")
+            .nth(1)
+            .and_then(|s| s.split("</section>").next())
             .unwrap();
-        assert!(!generated_line.contains(MERGED_REVISION));
+        let details = section
+            .split("<details id=\"generated-details\">")
+            .nth(1)
+            .expect("generated section wrapped in one closed details element");
+        let summary = details
+            .split("<summary id=\"generated-toggle\">")
+            .nth(1)
+            .and_then(|s| s.split("</summary>").next())
+            .expect("generated details has a summary");
+        assert!(summary.contains("Generated Dijkstra values"), "{summary}");
+        assert!(summary.contains(GENERATED_RECORDED_DATE), "{summary}");
+        assert!(summary.contains(GENERATED_RECORDED_REVISION), "{summary}");
+        assert!(!summary.contains(MERGED_REVISION), "{summary}");
+        for inner_id in [
+            "id=\"generated-summary\"",
+            "id=\"generated-leaves\"",
+            "id=\"generated-base\"",
+            "id=\"generated-values\"",
+        ] {
+            assert!(details.contains(inner_id), "missing {inner_id} in details");
+        }
     }
 
     #[test]

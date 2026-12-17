@@ -10,6 +10,7 @@
   main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 48px; }
   h1 { font-size: 26px; margin: 0 0 8px; }
   h2 { font-size: 18px; margin: 32px 0 8px; }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
   p { margin: 6px 0; }
   .milestone { font-size: 17px; max-width: 900px; }
   .status { color: var(--muted); margin-top: 12px; }
@@ -154,21 +155,24 @@
 
   <section id="generated">
     <h2>Generated Dijkstra values</h2>
-    <p class="note" id="generated-summary">Loading.</p>
-    <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
-    <h3 id="generated-chosen">One value with a Leios certificate</h3>
-    <div id="generated-leaves"></div>
-    <h3>Values the base does not read as the ledger does</h3>
-    <table class="base-values">
-      <thead><tr><th>Value</th><th>At the base</th></tr></thead>
-      <tbody id="generated-base"></tbody>
-    </table>
-    <details>
-      <summary>Every generated value</summary>
-      <table>
-        <thead><tr><th>Value</th><th>Kind</th><th>Paths the ledger reads</th><th>Paths pallas reads</th><th>Readings</th></tr></thead>
-        <tbody id="generated-values"></tbody>
+    <details id="generated-details">
+      <summary id="generated-toggle">Generated Dijkstra values compared leaf by leaf against cardano-ledger, recorded on 2026-12-10 at pallas bc0b2ed8b</summary>
+      <p class="note" id="generated-summary">Loading.</p>
+      <p class="note">Each value the ledger generated and accepted, read by both and compared leaf by leaf.</p>
+      <h3 id="generated-chosen">One value with a Leios certificate</h3>
+      <div id="generated-leaves"></div>
+      <h3>Values the base does not read as the ledger does</h3>
+      <table class="base-values">
+        <thead><tr><th>Value</th><th>At the base</th></tr></thead>
+        <tbody id="generated-base"></tbody>
       </table>
+      <details>
+        <summary>Every generated value</summary>
+        <table>
+          <thead><tr><th>Value</th><th>Kind</th><th>Paths the ledger reads</th><th>Paths pallas reads</th><th>Readings</th></tr></thead>
+          <tbody id="generated-values"></tbody>
+        </table>
+      </details>
     </details>
   </section>
 
@@ -377,6 +381,8 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     const base = g.values.filter((v) => v.base === null).length;
     const tally = (n) => el("span", { className: "count " + (n === g.values.length ? "pass" : "fail"), textContent: n + " of " + g.values.length });
     const chosen = [...new Set(g.leaves.map((l) => l.value))].join(", ");
+    document.getElementById("generated-toggle").textContent =
+      "Generated Dijkstra values (" + same + " of " + g.values.length + " match cardano-ledger " + g.ledger_commit.slice(0, 9) + ", " + base + " of " + g.values.length + " before 12/10), recorded on 2026-12-10 at pallas bc0b2ed8b";
     document.getElementById("generated-summary").replaceChildren(
       "Recorded on 2026-12-10 at pallas bc0b2ed8b ",
       tally(same),
