@@ -8,7 +8,7 @@ use crate::follow::Followed;
 use crate::judge::Judgement;
 use crate::leios::LeiosState;
 use crate::node::NodeState;
-use crate::prs::{PRS, PrItem, TXPIPE_PRS, TxpipePr};
+use crate::prs::{OUTSIDE_DIJKSTRA_PRS, OutsidePr, PRS, PrItem, TXPIPE_PRS, TxpipePr};
 use crate::startup_checks::StartupChecks;
 use crate::txbuilder::TxBuilderComparison;
 
@@ -46,6 +46,7 @@ pub struct View {
     pub utxorpc_v1: Cell,
     pub prs: &'static [PrItem],
     pub txpipe_prs: &'static [TxpipePr],
+    pub outside_dijkstra_prs: &'static [OutsidePr],
     pub node: NodeState,
     pub leios: LeiosState,
     pub startup: StartupChecks,
@@ -152,6 +153,7 @@ pub fn view(
         utxorpc_v1,
         prs: &PRS,
         txpipe_prs: TXPIPE_PRS,
+        outside_dijkstra_prs: OUTSIDE_DIJKSTRA_PRS,
         node,
         leios,
         startup,
@@ -220,6 +222,14 @@ pub(crate) mod tests {
             .map(|p| p["number"].as_u64().unwrap())
             .collect();
         assert_eq!(txpipe_nums, vec![921, 926, 927, 928, 933]);
+        let outside_nums: Vec<u64> = v["outside_dijkstra_prs"]
+            .as_array()
+            .expect("outside_dijkstra_prs array in /state")
+            .iter()
+            .flat_map(|p| p["numbers"].as_array().unwrap().iter())
+            .map(|n| n.as_u64().unwrap())
+            .collect();
+        assert_eq!(outside_nums, vec![916, 929, 930, 931, 932, 934, 935, 936]);
         assert!(v["startup"]["reward_order"].get("before_matched").is_none());
         assert!(v["startup"]["reward_order"].get("before_order").is_none());
         assert_eq!(
