@@ -1,4 +1,4 @@
-//! The 14 txpipe/pallas pull requests merged or open for Dijkstra and Leios, with recorded 12/10 counts where they still apply.
+//! The 15 txpipe/pallas pull requests merged or open for Dijkstra and Leios, with recorded 12/10 counts where they still apply.
 
 use std::sync::LazyLock;
 
@@ -79,10 +79,10 @@ pub const TXPIPE_PRS: &[TxpipePr] = &[
     },
 ];
 
-/// The 14 pull requests, merged since 12/10 first and open after.
+/// The 15 pull requests, merged since 12/10 first and open after.
 pub static PRS: LazyLock<Vec<PrItem>> = LazyLock::new(list);
 
-/// Builds the 14 pull requests with the 12/10 recorded counts for #914, #911, #875 and #915.
+/// Builds the 15 pull requests with the 12/10 recorded counts for #914, #911, #875 and #915.
 pub fn list() -> Vec<PrItem> {
     type PrRow = (
         u32,
@@ -93,7 +93,7 @@ pub fn list() -> Vec<PrItem> {
         &'static str,
         Option<&'static str>,
     );
-    let entries: [PrRow; 14] = [
+    let entries: [PrRow; 15] = [
         (
             914,
             PrState::Merged,
@@ -220,6 +220,15 @@ pub fn list() -> Vec<PrItem> {
             "Adds a transaction builder method that encodes redeemers as a CBOR map for PV 12.",
             Some("#txbuilder"),
         ),
+        (
+            938,
+            PrState::Open,
+            "feat(utxorpc): map Dijkstra proposals, redeemers and pparams as unstable",
+            "2026-12-17",
+            "open, 2026-12-17",
+            "Maps Dijkstra proposals, guarding redeemers and protocol parameters onto UTxO RPC v1alpha and v1beta.",
+            Some("#in-review-v1alpha-v1beta"),
+        ),
     ];
 
     entries
@@ -267,9 +276,9 @@ mod tests {
     use crate::view::tests::short_sentence;
 
     #[test]
-    fn lists_all_fourteen_prs_with_expected_states() {
+    fn lists_all_fifteen_prs_with_expected_states() {
         let items = list();
-        assert_eq!(items.len(), 14);
+        assert_eq!(items.len(), 15);
         let merged: BTreeSet<u32> = items
             .iter()
             .filter(|p| p.state == PrState::Merged)
@@ -284,18 +293,21 @@ mod tests {
             merged,
             BTreeSet::from([873, 875, 876, 911, 914, 915, 918, 919, 920, 922, 923, 924])
         );
-        assert_eq!(open, BTreeSet::from([835, 937]));
+        assert_eq!(open, BTreeSet::from([835, 937, 938]));
         for num in [922, 923] {
             let item = items.iter().find(|p| p.number == num).unwrap();
             assert_eq!(item.date, "2026-12-17");
             assert_eq!(item.detail, "merged 2026-12-17");
         }
+        let pr938 = items.iter().find(|p| p.number == 938).unwrap();
+        assert_eq!(pr938.date, "2026-12-17");
+        assert_eq!(pr938.detail, "open, 2026-12-17");
     }
 
     #[test]
     fn every_pr_summary_is_one_short_sentence() {
         let items = list();
-        assert_eq!(items.len(), 14);
+        assert_eq!(items.len(), 15);
         for item in &items {
             assert!(
                 short_sentence(item.summary),

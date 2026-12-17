@@ -1,4 +1,4 @@
-//! Numbered capability cards for "New since 12/10" (10 merged) and "In review" (2 open PRs).
+//! Numbered capability cards for "New since 12/10" (10 merged) and "In review" (3 open PRs).
 
 use serde::Serialize;
 
@@ -58,6 +58,8 @@ impl CardPr {
 pub struct CapabilityCard {
     pub number: usize,
     pub capability: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_label: Option<&'static str>,
     pub before: CardReading,
     pub now: CardReading,
     pub prs: Vec<CardPr>,
@@ -167,6 +169,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 1,
             capability: "Compute the right hash of a Dijkstra block.",
+            before_label: None,
             before,
             now,
             prs: vec![CardPr::ours(911)],
@@ -182,6 +185,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 2,
             capability: "Read a Dijkstra header's version info and the new parameter update keys.",
+            before_label: None,
             before: CardReading {
                 value: match hv_below {
                     Cell::NotAvailable { .. } => "No header version".to_string(),
@@ -217,6 +221,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 3,
             capability: "Read Dijkstra lists and byte strings written in pieces.",
+            before_label: None,
             before: CardReading {
                 value: format!("0 of {}", fmt_num(total)),
                 note: Some("indefinite length arrays, chunked tag 24 bytes".to_string()),
@@ -327,6 +332,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 4,
             capability: "Read all Dijkstra protocol parameters from a node.",
+            before_label: None,
             before,
             now,
             prs: vec![CardPr::ours(919), CardPr::ours(873)],
@@ -342,6 +348,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 5,
             capability: "Read UTxOs that hold Plutus V4 or guard scripts from a node.",
+            before_label: None,
             before: CardReading {
                 value: format!("{} of {}", u.before_decoded, total),
                 note: Some(if u.before_decoded == 0 {
@@ -423,6 +430,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 6,
             capability: "Fetch Leios endorser blocks and their transactions.",
+            before_label: None,
             before,
             now,
             prs: vec![CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
@@ -437,6 +445,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 7,
             capability: "Read eight more Dijkstra transaction fields and top level transaction datums for sub transactions.",
+            before_label: None,
             before: CardReading {
                 value: recorded_pair(tf_below),
                 note: Some("keys 7, 11, 21, 22, 24 to 27".to_string()),
@@ -461,6 +470,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 8,
             capability: "Map Dijkstra governance actions and parameter updates to UTxO RPC.",
+            before_label: None,
             before: CardReading {
                 value: "No Dijkstra method".to_string(),
                 note: Some("Conway types only (1cc2fe8ba)".to_string()),
@@ -494,6 +504,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 9,
             capability: "Hold Dijkstra, Leios and Peras protocol parameters in pallas-validate.",
+            before_label: None,
             before: CardReading {
                 value: "Up to Conway".to_string(),
                 note: Some("no Dijkstra variant (1cc2fe8ba)".to_string()),
@@ -531,6 +542,7 @@ pub fn merged_cards(
         CapabilityCard {
             number: 10,
             capability: "Order reward accounts as the ledger does, in any build.",
+            before_label: None,
             before: CardReading {
                 value: "Only with phase2".to_string(),
                 note: Some("and it panics on other bytes".to_string()),
@@ -557,11 +569,16 @@ pub fn merged_cards(
     ]
 }
 
-/// Builds the two open PR capability cards for "In review".
-pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<CapabilityCard> {
+/// Builds the three open PR capability cards for "In review".
+pub fn review_cards(
+    counts: &Counts,
+    txbuilder: &TxBuilderComparison,
+    startup: &StartupChecks,
+) -> Vec<CapabilityCard> {
     let card1 = CapabilityCard {
         number: 1,
-        capability: "Map Dijkstra blocks, Leios certificates, guards and sub transactions to UTxO RPC v1.",
+        capability: "Map Dijkstra blocks, Leios certificates, guards and sub transactions onto the v1 UTxO RPC schema.",
+        before_label: None,
         before: CardReading {
             value: "No v1 mapper".to_string(),
             note: Some("v1alpha and v1beta only".to_string()),
@@ -589,6 +606,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
     let card2 = CapabilityCard {
         number: 2,
         capability: "Encode transaction redeemers as a CBOR map for protocol version 12.",
+        before_label: None,
         before: CardReading {
             value: format!("{} only", txbuilder.list_form.encoding),
             note: Some("rejected in PV 12".to_string()),
@@ -605,7 +623,48 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
         merged: false,
     };
 
-    vec![card1, card2]
+    let card3 = {
+        let u = &startup.utxorpc_before_v1;
+        let total = u.cases.len();
+        let merged_note = if u.merged_panicked == total {
+            format!("panics on all {total} ({})", crate::view::MERGED_REVISION)
+        } else {
+            format!(
+                "{} panicked ({})",
+                u.merged_panicked,
+                crate::view::MERGED_REVISION
+            )
+        };
+        CapabilityCard {
+            number: 3,
+            capability: "Map Dijkstra proposals, guarding redeemers and protocol parameters onto v1alpha and v1beta UTxO RPC schemas.",
+            before_label: Some("Merged"),
+            before: CardReading {
+                value: format!("{} of {} mapped", u.merged_mapped, total),
+                note: Some(merged_note),
+                tone: if u.merged_mapped == total {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            now: CardReading {
+                value: format!("{} of {} mapped", u.open_pr_mapped, total),
+                note: Some("proposal, guarding redeemer, parameters".to_string()),
+                tone: if u.open_pr_mapped == total {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            prs: vec![CardPr::ours(938)],
+            provenance: "not merged, run at startup".to_string(),
+            section: Some("#in-review-v1alpha-v1beta"),
+            merged: false,
+        }
+    };
+
+    vec![card1, card2, card3]
 }
 
 #[cfg(test)]
@@ -781,13 +840,21 @@ mod tests {
     }
 
     #[test]
-    fn review_cards_cover_both_open_prs_marked_not_merged() {
+    fn review_cards_cover_all_three_open_prs_marked_not_merged() {
         let counts = sample_counts();
+        let startup = crate::startup_checks::run();
         let txbuilder = crate::txbuilder::build_comparison();
-        let cards = review_cards(&counts, &txbuilder);
-        assert_eq!(cards.len(), 2);
+        let cards = review_cards(&counts, &txbuilder, &startup);
+        assert_eq!(cards.len(), 3);
         let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
-        assert_eq!(prs, vec![&[CardPr::ours(835)][..], &[CardPr::ours(937)]]);
+        assert_eq!(
+            prs,
+            vec![
+                &[CardPr::ours(835)][..],
+                &[CardPr::ours(937)],
+                &[CardPr::ours(938)],
+            ]
+        );
         for card in &cards {
             assert!(!card.merged);
             assert!(
@@ -797,9 +864,18 @@ mod tests {
             );
             assert!(short_sentence(card.capability), "{}", card.capability);
         }
+        assert!(cards[0].capability.contains("v1 UTxO RPC schema"));
+        assert!(
+            cards[2]
+                .capability
+                .contains("v1alpha and v1beta UTxO RPC schemas")
+        );
         assert_eq!(cards[0].now.value, "3 of 3 blocks");
         assert_eq!(cards[1].before.value, "CBOR list only");
         assert_eq!(cards[1].now.value, "CBOR map");
+        assert_eq!(cards[2].before_label, Some("Merged"));
+        assert_eq!(cards[2].before.value, "0 of 3 mapped");
+        assert_eq!(cards[2].now.value, "3 of 3 mapped");
     }
 
     #[test]
@@ -815,7 +891,7 @@ mod tests {
             &startup,
         )
         .into_iter()
-        .chain(review_cards(&counts, &txbuilder));
+        .chain(review_cards(&counts, &txbuilder, &startup));
         for card in all {
             if let Some(section) = card.section {
                 let id = section.strip_prefix('#').expect("anchor starts with #");

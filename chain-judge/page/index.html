@@ -192,6 +192,7 @@
     <div id="txbuilder">
       <div id="txbuilder-body">Loading.</div>
     </div>
+    <div id="in-review-v1alpha-v1beta"></div>
   </section>
 
   <section id="generated">
@@ -361,7 +362,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
         el("span", { textContent: card.capability }),
       ]),
       el("div", { className: "cap-compare" }, [
-        side("Before 12/10", card.before),
+        side(card.before_label || "Before 12/10", card.before),
         side(card.merged ? "Now" : "With open PR", card.now),
       ]),
       el("div", { className: "cap-meta" }, [
@@ -696,6 +697,47 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     box.replaceChildren(card);
   }
 
+  function renderUtxoRpcBeforeV1(u, pr938, mergedRev) {
+    const box = document.getElementById("in-review-v1alpha-v1beta");
+    if (!u) return;
+    const total = u.cases.length;
+    const rows = [];
+    for (const c of u.cases) {
+      rows.push(el("div", { className: "who", textContent: c.name + " (" + c.source + ")" }));
+      const mergedOk = c.merged.kind === "mapped";
+      const openOk = c.open_pr.kind === "mapped";
+      rows.push(el("div", {
+        className: "v " + (mergedOk ? "pass" : "fail"),
+        textContent: "Merged (" + mergedRev + "): " + (mergedOk ? c.merged.summary : "panicked"),
+      }));
+      rows.push(el("div", {
+        className: "v " + (openOk ? "pass" : "fail"),
+        textContent: "Open PR #" + u.pr + " (" + u.revision + "): " + (openOk ? c.open_pr.summary : "panicked"),
+      }));
+    }
+    box.replaceChildren(el("div", { className: "pair" }, [
+      el("div", { className: "pr-head" }, [
+        el("span", { className: "pr-num" }, [prLink(u.pr)]),
+        el("span", { className: "badge open", textContent: pr938 ? pr938.detail : "open" }),
+        el("span", { textContent: "UTxO RPC v1alpha and v1beta mapping" }),
+      ]),
+      ...(pr938 ? [el("div", { className: "pr-summary", textContent: pr938.summary })] : []),
+      el("div", { className: "in-review-count" }, [
+        el("span", {
+          className: "count " + (u.open_pr_mapped === total ? "pass" : "fail"),
+          textContent: u.open_pr_mapped + " of " + total + " mapped with #" + u.pr + " (" + u.merged_mapped + " of " + total + " on merged)",
+        }),
+        el("span", { className: "kind", textContent: "run at startup" }),
+      ]),
+      ...rows,
+      el("div", { className: "who" }, [
+        "Run at startup against ",
+        el("a", { href: "https://github.com/geofflittle/pallas/commit/" + u.revision, textContent: "geofflittle/pallas " + u.revision }),
+        " (v1beta::Mapper, shared with v1alpha).",
+      ]),
+    ]));
+  }
+
   function renderInReview(v) {
     document.getElementById("review-cards").replaceChildren(...v.review_cards.map(capabilityCard));
     const open = v.prs.filter((p) => p.state === "open");
@@ -723,6 +765,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       ]),
     ]));
     renderTxBuilder(v.txbuilder, byNum(937));
+    renderUtxoRpcBeforeV1(v.startup.utxorpc_before_v1, byNum(938), v.merged_revision);
   }
 
   function render(v) {

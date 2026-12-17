@@ -101,7 +101,7 @@ pub fn view(
 ) -> View {
     let c = followed.chain.counts();
     let new_cards = merged_cards(&c, &node, &leios, &startup);
-    let review_cards = review_cards(&c, &txbuilder);
+    let review_cards = review_cards(&c, &txbuilder, &startup);
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
         of: c.blocks,
@@ -206,7 +206,13 @@ pub(crate) mod tests {
         assert_eq!(v["last_block_at_ms"], json!(1_765_300_000_000u64));
         assert_eq!(v["error"], json!(null));
         assert_eq!(v["node"]["kind"], json!("disconnected"));
-        assert_eq!(v["prs"].as_array().unwrap().len(), 14);
+        assert_eq!(v["prs"].as_array().unwrap().len(), 15);
+        assert_eq!(v["review_cards"].as_array().unwrap().len(), 3);
+        assert_eq!(v["startup"]["utxorpc_before_v1"]["merged_mapped"], json!(0));
+        assert_eq!(
+            v["startup"]["utxorpc_before_v1"]["open_pr_mapped"],
+            json!(3)
+        );
         let txpipe_nums: Vec<u64> = v["txpipe_prs"]
             .as_array()
             .expect("txpipe_prs array in /state")
@@ -334,6 +340,8 @@ pub(crate) mod tests {
         assert!(page.contains("dp.type_name"));
         assert!(page.contains("ro.before_status"));
         assert!(page.contains("ro.sorted_set_note"));
+        assert!(page.contains("id=\"in-review-v1alpha-v1beta\""));
+        assert!(page.contains("v.startup.utxorpc_before_v1"));
     }
 
     #[test]
