@@ -4,7 +4,19 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base_pallas_network2::behavior::initiator::{
+    Config as BaseHandshakeConfig, DisconnectReason as BaseDisconnectReason,
+    HandshakeBehavior as BaseHandshakeBehavior, InitiatorBehavior as BaseInitiatorBehavior,
+    InitiatorCommand as BaseInitiatorCommand, InitiatorEvent as BaseInitiatorEvent,
+};
+use base_pallas_network2::interface::TcpInterface as BaseTcpInterface;
+use base_pallas_network2::protocol::handshake::n2n::VersionTable as BaseVersionTable;
+use base_pallas_network2::protocol::{
+    Point as BasePoint, leiosfetch as base_leiosfetch, leiosnotify as base_leiosnotify,
+};
+use base_pallas_network2::{Manager as BaseManager, PeerId as BasePeerId};
 use pallas_codec::minicbor::{Decoder, data::Type};
+use pallas_crypto::hash::Hasher;
 use pallas_network2::behavior::initiator::{
     Config as HandshakeConfig, HandshakeBehavior, InitiatorBehavior, InitiatorCommand,
     InitiatorEvent,
@@ -28,6 +40,9 @@ const HOUSEKEEPING_INTERVAL: Duration = Duration::from_millis(500);
 /// Timeout for reading the relay tip on a fresh connection.
 const TIP_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Timeout for the one-shot Before 12/10 Leios fetch probe against the relay.
+const BEFORE_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// Wait before reconnecting after a Leios connection error.
 const RECONNECT_WAIT: Duration = Duration::from_secs(10);
 
@@ -49,8 +64,17 @@ pub struct LeiosState {
     pub peer_version: Option<u64>,
     pub latest: Option<EndorserBlockSummary>,
     pub error: Option<String>,
+    pub before_probe: Option<BeforeLeiosProbe>,
     #[serde(skip)]
     pub recent_txs: VecDeque<RecentTx>,
+}
+
+/// Result of running the Before 12/10 `pallas-network2` (1cc2fe8ba) once against the relay.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BeforeLeiosProbe {
+    pub headline: String,
+    pub detail: String,
+    pub negotiated_version: Option<u64>,
 }
 
 /// Summary of the newest endorser block fetched from the relay.
@@ -257,6 +281,162 @@ async fn relay_tip(peer: PeerId, magic: u64) -> Result<Point, String> {
         .map_err(|_| "reading relay tip timed out".to_string())?
 }
 
+/// Tracks the one-shot Before 12/10 `pallas-network2` relay probe until it finishes or disconnects.
+#[derive(Default)]
+pub struct BeforeLeiosTracker {
+    negotiated_version: Option<u64>,
+}
+
+impl BeforeLeiosTracker {
+    /// Handles one event from `base-pallas-network2`, returning commands and a final probe outcome when decided.
+    pub fn on_event(
+        &mut self,
+        event: BaseInitiatorEvent,
+    ) -> (Vec<BaseInitiatorCommand>, Option<BeforeLeiosProbe>) {
+        match event {
+            BaseInitiatorEvent::PeerInitialized(_pid, (version, _)) => {
+                self.negotiated_version = Some(version);
+                (Vec::new(), None)
+            }
+            BaseInitiatorEvent::IntersectionFound(pid, _, _)
+            | BaseInitiatorEvent::BlockHeaderReceived(pid, _, _)
+            | BaseInitiatorEvent::RollbackReceived(pid, _, _) => {
+                (vec![BaseInitiatorCommand::ContinueSync(pid)], None)
+            }
+            BaseInitiatorEvent::EbNotification(
+                pid,
+                base_leiosnotify::Notification::BlockOffer(eb_id, _),
+            ) => (vec![BaseInitiatorCommand::FetchEb(pid, eb_id)], None),
+            BaseInitiatorEvent::EbFetched(_pid, eb_id, base_leiosfetch::Response::Block(body)) => {
+                let actual = Hasher::<256>::hash(body.raw_bytes());
+                let expected = match &eb_id {
+                    BasePoint::Specific(_, hash) => hash.as_slice(),
+                    BasePoint::Origin => &[],
+                };
+                if actual.as_slice() != expected {
+                    let probe = BeforeLeiosProbe {
+                        headline: "Block hash mismatch".to_string(),
+                        detail: format!(
+                            "Fetched {} bytes, Blake2b-256 {} does not match requested hash {} (tag 24 kept in bytes).",
+                            body.raw_bytes().len(),
+                            hex::encode(&actual[..8]),
+                            hex::encode(&expected[..expected.len().min(8)]),
+                        ),
+                        negotiated_version: self.negotiated_version,
+                    };
+                    (Vec::new(), Some(probe))
+                } else {
+                    let probe = BeforeLeiosProbe {
+                        headline: "Fetched endorser block".to_string(),
+                        detail: format!(
+                            "Fetched {} bytes whose hash matched the requested endorser block.",
+                            body.raw_bytes().len()
+                        ),
+                        negotiated_version: self.negotiated_version,
+                    };
+                    (Vec::new(), Some(probe))
+                }
+            }
+            BaseInitiatorEvent::PeerDisconnected(_pid, reason) => {
+                let reason_word = match reason {
+                    BaseDisconnectReason::Closed => "closed",
+                    BaseDisconnectReason::Errored => "errored",
+                    _ => "disconnected",
+                };
+                let probe = match self.negotiated_version {
+                    Some(v) => BeforeLeiosProbe {
+                        headline: format!("Disconnected on v{v}"),
+                        detail: format!(
+                            "Negotiated node-to-node v{v} (1cc2fe8ba proposes up to v15) and peer {reason_word} before delivering an endorser block."
+                        ),
+                        negotiated_version: Some(v),
+                    },
+                    None => BeforeLeiosProbe {
+                        headline: "No version agreed".to_string(),
+                        detail: format!(
+                            "Connection {reason_word} during handshake (1cc2fe8ba proposes up to v15)."
+                        ),
+                        negotiated_version: None,
+                    },
+                };
+                (Vec::new(), Some(probe))
+            }
+            _ => (Vec::new(), None),
+        }
+    }
+
+    /// Produces the probe outcome when the timeout elapses before a block or disconnect.
+    pub fn on_timeout(&self) -> BeforeLeiosProbe {
+        match self.negotiated_version {
+            Some(v) => BeforeLeiosProbe {
+                headline: format!("No endorser block on v{v}"),
+                detail: format!(
+                    "Negotiated node-to-node v{v} (1cc2fe8ba proposes up to v15), no endorser block arrived within {} s.",
+                    BEFORE_PROBE_TIMEOUT.as_secs()
+                ),
+                negotiated_version: Some(v),
+            },
+            None => BeforeLeiosProbe {
+                headline: "No version agreed".to_string(),
+                detail: format!(
+                    "Handshake did not complete within {} s (1cc2fe8ba proposes up to v15).",
+                    BEFORE_PROBE_TIMEOUT.as_secs()
+                ),
+                negotiated_version: None,
+            },
+        }
+    }
+}
+
+/// Runs one Leios overlay probe with `base-pallas-network2` (1cc2fe8ba) against the relay.
+pub async fn probe_before_leios(relay: &str, magic: u64) -> BeforeLeiosProbe {
+    let peer: BasePeerId = match relay.parse() {
+        Ok(p) => p,
+        Err(e) => {
+            return BeforeLeiosProbe {
+                headline: "Invalid relay address".to_string(),
+                detail: format!("invalid relay address {relay}: {e}"),
+                negotiated_version: None,
+            };
+        }
+    };
+    let behavior = BaseInitiatorBehavior {
+        handshake: BaseHandshakeBehavior::new(BaseHandshakeConfig {
+            supported_version: BaseVersionTable::v11_and_above_with_query(magic, false),
+        }),
+        ..Default::default()
+    };
+    let mut network = BaseManager::new(BaseTcpInterface::new(), behavior);
+    network.execute(BaseInitiatorCommand::IncludePeer(peer));
+    network.execute(BaseInitiatorCommand::StartSync(vec![BasePoint::Origin]));
+
+    let mut housekeeping = tokio::time::interval(HOUSEKEEPING_INTERVAL);
+    let mut tracker = BeforeLeiosTracker::default();
+    let deadline = tokio::time::sleep(BEFORE_PROBE_TIMEOUT);
+    tokio::pin!(deadline);
+
+    loop {
+        tokio::select! {
+            _ = &mut deadline => return tracker.on_timeout(),
+            _ = housekeeping.tick() => {
+                network.execute(BaseInitiatorCommand::Housekeeping);
+            }
+            evt = network.poll_next() => {
+                let Some(evt) = evt else {
+                    continue;
+                };
+                let (commands, done) = tracker.on_event(evt);
+                if let Some(probe) = done {
+                    return probe;
+                }
+                for cmd in commands {
+                    network.execute(cmd);
+                }
+            }
+        }
+    }
+}
+
 /// Follows the relay's Leios overlay forever, reconnecting on any failure.
 pub async fn follow_leios(
     relay: String,
@@ -264,6 +444,20 @@ pub async fn follow_leios(
     shared: SharedLeios,
     changed: watch::Sender<()>,
 ) {
+    {
+        let relay = relay.clone();
+        let shared = shared.clone();
+        let changed = changed.clone();
+        tokio::spawn(async move {
+            let probe = probe_before_leios(&relay, magic).await;
+            eprintln!(
+                "LEIOS before_probe headline={:?} detail={:?}",
+                probe.headline, probe.detail
+            );
+            shared.lock().unwrap().before_probe = Some(probe);
+            changed.send_replace(());
+        });
+    }
     loop {
         let err = follow_leios_once(&relay, magic, &shared, &changed)
             .await
@@ -416,5 +610,51 @@ mod tests {
     fn page_does_not_call_endorser_block_reading_the_next_milestone() {
         let page = include_str!("../page/index.html");
         assert!(!page.contains("next milestone"));
+    }
+
+    #[test]
+    fn before_leios_probe_summarizes_disconnect_and_hash_mismatch() {
+        let mut tracker = BeforeLeiosTracker::default();
+        let pid = base_pallas_network2::PeerId {
+            host: "relay".to_string(),
+            port: 3001,
+        };
+        let vdata = base_pallas_network2::protocol::handshake::n2n::VersionData::new(
+            164,
+            true,
+            Some(0),
+            Some(false),
+        );
+        assert!(
+            tracker
+                .on_event(
+                    base_pallas_network2::behavior::initiator::InitiatorEvent::PeerInitialized(
+                        pid.clone(),
+                        (15, vdata),
+                    )
+                )
+                .1
+                .is_none()
+        );
+        let (_, done) = tracker.on_event(
+            base_pallas_network2::behavior::initiator::InitiatorEvent::PeerDisconnected(
+                pid,
+                base_pallas_network2::behavior::initiator::DisconnectReason::Errored,
+            ),
+        );
+        let done = done.expect("disconnect ends the before probe");
+        assert_eq!(done.negotiated_version, Some(15));
+        assert!(done.headline.contains("15"), "{}", done.headline);
+
+        let base_pallas_network2::protocol::leiosfetch::Message::Block(eb) =
+            base_pallas_codec::minicbor::decode(W49_BLOCK).unwrap()
+        else {
+            panic!("w49 block decodes as raw AnyCbor with tag 24 intact");
+        };
+        assert_eq!(
+            eb.raw_bytes()[0],
+            0xd8,
+            "before 12/10 leaves CBOR tag 24 in EB body bytes"
+        );
     }
 }
