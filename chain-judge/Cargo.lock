@@ -223,13 +223,17 @@ dependencies = [
  "pallas-network2 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
  "pallas-network2 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
  "pallas-primitives 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "pallas-primitives 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "pallas-traverse 1.5.1 (git+https://github.com/txpipe/pallas?rev=1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c)",
  "pallas-traverse 1.5.1 (git+https://github.com/geofflittle/pallas?rev=3428bbdbf6c3d05c25293eb12c8fa993b85e63c5)",
  "pallas-traverse 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "pallas-traverse 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "pallas-txbuilder",
  "pallas-utxorpc 1.5.1 (git+https://github.com/geofflittle/pallas?rev=3428bbdbf6c3d05c25293eb12c8fa993b85e63c5)",
  "pallas-utxorpc 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "pallas-utxorpc 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "pallas-validate 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "pallas-validate 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "serde",
  "serde_json",
  "tokio",
@@ -993,6 +997,21 @@ dependencies = [
 
 [[package]]
 name = "pallas-addresses"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "base58",
+ "bech32",
+ "crc",
+ "cryptoxide",
+ "hex",
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-crypto 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "thiserror",
+]
+
+[[package]]
+name = "pallas-addresses"
 version = "1.5.2"
 source = "git+https://github.com/geofflittle/pallas?rev=230320d9a8ea44013107082a8612059731ac7133#230320d9a8ea44013107082a8612059731ac7133"
 dependencies = [
@@ -1032,6 +1051,17 @@ dependencies = [
 name = "pallas-codec"
 version = "1.5.1"
 source = "git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7#36bd77d15dc2765f8630299dbd821e74283337c7"
+dependencies = [
+ "hex",
+ "minicbor",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "pallas-codec"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
 dependencies = [
  "hex",
  "minicbor",
@@ -1087,6 +1117,20 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "hex",
  "pallas-codec 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "rand_core 0.10.1",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "pallas-crypto"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "cryptoxide",
+ "ed25519-dalek 2.2.0",
+ "hex",
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "rand_core 0.10.1",
  "serde",
  "thiserror",
@@ -1216,6 +1260,18 @@ dependencies = [
 
 [[package]]
 name = "pallas-primitives"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "hex",
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-crypto 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pallas-primitives"
 version = "1.5.2"
 source = "git+https://github.com/geofflittle/pallas?rev=230320d9a8ea44013107082a8612059731ac7133#230320d9a8ea44013107082a8612059731ac7133"
 dependencies = [
@@ -1270,6 +1326,22 @@ dependencies = [
  "pallas-codec 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
  "pallas-crypto 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
  "pallas-primitives 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "paste",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "pallas-traverse"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "hex",
+ "itertools 0.14.0",
+ "pallas-addresses 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-crypto 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-primitives 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "paste",
  "serde",
  "thiserror",
@@ -1337,6 +1409,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallas-utxorpc"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-crypto 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-primitives 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-traverse 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-validate 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "prost-types",
+ "utxorpc-spec 0.19.2",
+]
+
+[[package]]
 name = "pallas-validate"
 version = "1.5.1"
 source = "git+https://github.com/geofflittle/pallas?rev=3428bbdbf6c3d05c25293eb12c8fa993b85e63c5#3428bbdbf6c3d05c25293eb12c8fa993b85e63c5"
@@ -1367,6 +1453,24 @@ dependencies = [
  "pallas-crypto 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
  "pallas-primitives 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
  "pallas-traverse 1.5.1 (git+https://github.com/txpipe/pallas?rev=36bd77d15dc2765f8630299dbd821e74283337c7)",
+ "serde",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "pallas-validate"
+version = "1.5.1"
+source = "git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94#5512f3a3cd92b43aea219373f57bb1bc0abbbf94"
+dependencies = [
+ "chrono",
+ "hex",
+ "itertools 0.14.0",
+ "pallas-addresses 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-codec 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-crypto 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-primitives 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
+ "pallas-traverse 1.5.1 (git+https://github.com/geofflittle/pallas?rev=5512f3a3cd92b43aea219373f57bb1bc0abbbf94)",
  "serde",
  "thiserror",
  "tracing",

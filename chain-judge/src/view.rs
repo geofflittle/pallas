@@ -524,7 +524,14 @@ pub(crate) mod tests {
         let base = revisions(manifest, "base-pallas-");
         let pr835 = revisions(manifest, "pr835-pallas-");
         let pr937 = revisions(manifest, "pr937-pallas-");
-        assert!(!merged.is_empty() && !base.is_empty() && !pr835.is_empty() && !pr937.is_empty());
+        let pr938 = revisions(manifest, "pr938-pallas-");
+        assert!(
+            !merged.is_empty()
+                && !base.is_empty()
+                && !pr835.is_empty()
+                && !pr937.is_empty()
+                && !pr938.is_empty()
+        );
         assert!(merged.iter().all(|r| r.starts_with(MERGED_REVISION)));
         assert!(base.iter().all(|r| r.starts_with(BASE_REVISION)));
         assert!(pr835.iter().all(|r| r.starts_with(PR835_REVISION)));
@@ -532,6 +539,11 @@ pub(crate) mod tests {
             pr937
                 .iter()
                 .all(|r| r.starts_with(crate::txbuilder::PR937_REVISION))
+        );
+        assert!(
+            pr938
+                .iter()
+                .all(|r| r.starts_with(crate::startup_checks::PR938_REVISION))
         );
     }
 

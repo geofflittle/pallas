@@ -25,6 +25,10 @@ pr835-pallas-utxorpc = { package = "pallas-utxorpc", git = "https://github.com/g
 pr937-pallas-txbuilder = { package = "pallas-txbuilder", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
 pr937-pallas-addresses = { package = "pallas-addresses", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
 pr937-pallas-crypto = { package = "pallas-crypto", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
+pr938-pallas-primitives = { package = "pallas-primitives", git = "https://github.com/geofflittle/pallas", rev = "5512f3a3cd92b43aea219373f57bb1bc0abbbf94", features = ["unstable"] }
+pr938-pallas-traverse = { package = "pallas-traverse", git = "https://github.com/geofflittle/pallas", rev = "5512f3a3cd92b43aea219373f57bb1bc0abbbf94", features = ["unstable"] }
+pr938-pallas-utxorpc = { package = "pallas-utxorpc", git = "https://github.com/geofflittle/pallas", rev = "5512f3a3cd92b43aea219373f57bb1bc0abbbf94", features = ["unstable"] }
+pr938-pallas-validate = { package = "pallas-validate", git = "https://github.com/geofflittle/pallas", rev = "5512f3a3cd92b43aea219373f57bb1bc0abbbf94", features = ["unstable"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

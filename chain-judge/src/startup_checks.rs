@@ -1,6 +1,7 @@
-//! Startup checks for merged Dijkstra UTxO scripts (#920), UTxO RPC mapping (#924), validation parameters (#923) and reward account order (#922).
+//! Startup checks for merged Dijkstra UTxO scripts (#920), UTxO RPC mapping (#924), validation parameters (#923), reward account order (#922) and open PR #938.
 
 use std::borrow::Cow;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use base_pallas_network::miniprotocols::localstate::queries_v16 as base_q;
 use pallas_codec::minicbor;
@@ -10,7 +11,9 @@ use pallas_primitives::{
     conway::{DRepVotingThresholds, PoolVotingThresholds},
     dijkstra,
 };
-use pallas_traverse::{Era, MultiEraGovAction, MultiEraParamUpdate, MultiEraTx};
+use pallas_traverse::{
+    Era, MultiEraGovAction, MultiEraParamUpdate, MultiEraRedeemerTag, MultiEraTx,
+};
 use pallas_utxorpc::v1beta::spec::cardano as u5c_v1beta;
 use pallas_utxorpc::{LedgerContext, TxoRef, UtxoMap};
 use pallas_validate::{
@@ -20,6 +23,7 @@ use pallas_validate::{
         ValidationError,
     },
 };
+use pr938_pallas_traverse as pr938_trv;
 use serde::Serialize;
 
 use crate::node::QueryOutcome;
@@ -72,6 +76,38 @@ pub struct RewardOrderCheck {
     pub sorted_set_note: &'static str,
 }
 
+/// The open PR #938 revision that `pr938-pallas-utxorpc` builds from.
+pub const PR938_REVISION: &str = "5512f3a3c";
+
+/// Result of one UTxO RPC mapping call run inside `catch_unwind`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MapCallOutcome {
+    Mapped { summary: String },
+    Panicked,
+}
+
+/// Outcome of mapping one Dijkstra input onto UTxO RPC v1beta on the merged revision and on PR #938.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UtxoRpcMapCase {
+    pub name: &'static str,
+    pub source: &'static str,
+    pub merged: MapCallOutcome,
+    pub open_pr: MapCallOutcome,
+}
+
+/// Startup check of mapping Dijkstra proposals, guarding redeemers and protocol parameters onto UTxO RPC v1alpha and v1beta (#938).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UtxoRpcBeforeV1Check {
+    pub pr: u32,
+    pub revision: &'static str,
+    pub cases: Vec<UtxoRpcMapCase>,
+    pub merged_mapped: usize,
+    pub merged_panicked: usize,
+    pub open_pr_mapped: usize,
+    pub open_pr_panicked: usize,
+}
+
 /// All startup capability checks computed once when the server boots.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StartupChecks {
@@ -79,6 +115,7 @@ pub struct StartupChecks {
     pub governance_map: GovernanceMapCheck,
     pub dijkstra_params: DijkstraParamsCheck,
     pub reward_order: RewardOrderCheck,
+    pub utxorpc_before_v1: UtxoRpcBeforeV1Check,
 }
 
 #[derive(Clone)]
@@ -92,6 +129,35 @@ impl LedgerContext for EmptyLedger {
     fn get_slot_timestamp(&self, _slot: u64) -> Option<u64> {
         None
     }
+}
+
+#[derive(Clone)]
+struct Pr938EmptyLedger;
+
+impl pr938_pallas_utxorpc::LedgerContext for Pr938EmptyLedger {
+    fn get_utxos(
+        &self,
+        _refs: &[pr938_pallas_utxorpc::TxoRef],
+    ) -> Option<pr938_pallas_utxorpc::UtxoMap> {
+        None
+    }
+
+    fn get_slot_timestamp(&self, _slot: u64) -> Option<u64> {
+        None
+    }
+}
+
+/// Formats an unsigned integer with ASCII comma thousands separators.
+fn fmt_u64(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Builds a `UTxOByAddress` CBOR reply holding one output with the given script reference CBOR hex, matching `queries_v16/dijkstra.rs` tests at 36bd77d15.
@@ -469,13 +535,288 @@ pub fn check_reward_order() -> RewardOrderCheck {
     }
 }
 
-/// Runs all startup capability checks for merged Dijkstra features.
+/// Builds identical `DijkstraProtParams` for a `pallas-primitives` and `pallas-validate` crate pair.
+macro_rules! sample_dijkstra_pparams {
+    ($primitives:ident, $validate:ident) => {{
+        let r = |numerator: u64, denominator: u64| $primitives::alonzo::RationalNumber {
+            numerator,
+            denominator,
+        };
+        $validate::utils::MultiEraProtocolParameters::Dijkstra(
+            $validate::utils::DijkstraProtParams {
+                system_start: "2026-10-18T00:00:00Z".parse().expect("valid system start"),
+                epoch_length: 3_600,
+                slot_length: 1,
+                minfee_a: 44,
+                minfee_b: 155_381,
+                max_block_body_size: 90_112,
+                max_transaction_size: 16_384,
+                max_block_header_size: 1_100,
+                key_deposit: 2_000_000,
+                pool_deposit: 500_000_000,
+                desired_number_of_stake_pools: 500,
+                protocol_version: (12, 1),
+                min_pool_cost: 170_000_000,
+                ada_per_utxo_byte: 4_310,
+                cost_models_for_script_languages: $primitives::dijkstra::CostModels {
+                    plutus_v1: Some(vec![101, 102]),
+                    plutus_v2: Some(vec![201, 202]),
+                    plutus_v3: Some(vec![301, 302]),
+                    plutus_v4: Some(vec![401, 402]),
+                    unknown: Default::default(),
+                },
+                execution_costs: $primitives::alonzo::ExUnitPrices {
+                    mem_price: r(577, 10_000),
+                    step_price: r(721, 10_000_000),
+                },
+                max_tx_ex_units: $primitives::alonzo::ExUnits {
+                    mem: 14_000_000,
+                    steps: 10_000_000_000,
+                },
+                max_block_ex_units: $primitives::alonzo::ExUnits {
+                    mem: 62_000_000,
+                    steps: 20_000_000_000,
+                },
+                max_value_size: 5_000,
+                collateral_percentage: 150,
+                max_collateral_inputs: 3,
+                expansion_rate: r(3, 1_000),
+                treasury_growth_rate: r(1, 5),
+                maximum_epoch: 18,
+                pool_pledge_influence: r(3, 10),
+                pool_voting_thresholds: $primitives::conway::PoolVotingThresholds {
+                    motion_no_confidence: r(1, 51),
+                    committee_normal: r(1, 52),
+                    committee_no_confidence: r(1, 53),
+                    hard_fork_initiation: r(1, 54),
+                    security_voting_threshold: r(1, 55),
+                },
+                drep_voting_thresholds: $primitives::conway::DRepVotingThresholds {
+                    motion_no_confidence: r(1, 61),
+                    committee_normal: r(1, 62),
+                    committee_no_confidence: r(1, 63),
+                    update_constitution: r(1, 64),
+                    hard_fork_initiation: r(1, 65),
+                    pp_network_group: r(1, 66),
+                    pp_economic_group: r(1, 67),
+                    pp_technical_group: r(1, 68),
+                    pp_governance_group: r(1, 69),
+                    treasury_withdrawal: r(1, 70),
+                },
+                min_committee_size: 7,
+                committee_term_limit: 146,
+                governance_action_validity_period: 6,
+                governance_action_deposit: 100_000_000_000,
+                drep_deposit: 500_000_001,
+                drep_inactivity_period: 20,
+                minfee_refscript_cost_per_byte: r(15, 1),
+                max_ref_script_size_per_block: 1_048_576,
+                max_ref_script_size_per_tx: 204_800,
+                ref_script_cost_stride: 25_600,
+                ref_script_cost_multiplier: r(6, 5),
+                max_pledge_leverage: Some(r(10, 1)),
+                min_pool_margin: r(3, 200),
+                leios_announcement_period_length: 1_000,
+                leios_vote_period_length: 4_000,
+                leios_diffusion_period_length: 7_000,
+                leios_committee_size: 900,
+                leios_quorum_stake_threshold: r(3, 4),
+                max_endorser_block_references_size: 100_000,
+                max_endorser_block_txs_size: 1_000_000,
+                max_endorser_block_ex_units: $primitives::alonzo::ExUnits {
+                    mem: 310_000_000,
+                    steps: 100_000_000_000,
+                },
+                max_ref_script_size_per_endorser_block: 4_000_000,
+                peras_min_candidate_block_age: 30,
+                peras_healing_factor: r(3, 2),
+                peras_cert_boost: 5,
+                peras_target_committee_size: 400,
+                peras_bootstrap_round: Some(9),
+                peras_quorum_threshold_safety_margin: r(1, 10),
+                ref_inputs_cost_per_multi_asset_byte: 1_001,
+                ref_inputs_cost_per_datum_byte: 15,
+            },
+        )
+    }};
+}
+
+/// Runs one UTxO RPC mapping call inside `catch_unwind` and discards any panic payload.
+fn catch_map<T>(call: impl FnOnce() -> T, summarize: impl FnOnce(T) -> String) -> MapCallOutcome {
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(mapped) => MapCallOutcome::Mapped {
+            summary: summarize(mapped),
+        },
+        Err(_) => MapCallOutcome::Panicked,
+    }
+}
+
+fn summarize_proposal(proposal: u5c_v1beta::GovernanceActionProposal) -> String {
+    let deposit = match proposal.deposit.and_then(|d| d.big_int) {
+        Some(u5c_v1beta::big_int::BigInt::Int(n)) if n >= 0 => fmt_u64(n as u64),
+        Some(other) => format!("{other:?}"),
+        None => "none".to_string(),
+    };
+    match proposal
+        .gov_action
+        .as_ref()
+        .and_then(|g| g.governance_action.as_ref())
+    {
+        Some(u5c_v1beta::governance_action::GovernanceAction::ParameterChangeAction(pc)) => {
+            let policy = hex::encode(&pc.policy_hash);
+            let prefix = &policy[..policy.len().min(8)];
+            format!("ParameterChangeAction (deposit {deposit}, policy {prefix}..)")
+        }
+        other => format!("GovernanceActionProposal (deposit {deposit}, {other:?})"),
+    }
+}
+
+fn summarize_redeemer(redeemer: u5c_v1beta::Redeemer) -> String {
+    let purpose = match u5c_v1beta::RedeemerPurpose::try_from(redeemer.purpose) {
+        Ok(u5c_v1beta::RedeemerPurpose::Unspecified) => "Unspecified",
+        Ok(u5c_v1beta::RedeemerPurpose::Spend) => "Spend",
+        Ok(u5c_v1beta::RedeemerPurpose::Mint) => "Mint",
+        Ok(u5c_v1beta::RedeemerPurpose::Cert) => "Cert",
+        Ok(u5c_v1beta::RedeemerPurpose::Reward) => "Reward",
+        Ok(u5c_v1beta::RedeemerPurpose::Vote) => "Vote",
+        Ok(u5c_v1beta::RedeemerPurpose::Propose) => "Propose",
+        Err(_) => "unknown",
+    };
+    let cbor_prefix = hex::encode(&redeemer.original_cbor[..redeemer.original_cbor.len().min(3)]);
+    format!(
+        "Redeemer ({purpose}, index {}, original_cbor {cbor_prefix}..)",
+        redeemer.index
+    )
+}
+
+fn summarize_pparams(params: u5c_v1beta::PParams) -> String {
+    let pv = match params.protocol_version {
+        Some(v) => format!("PV {}.{}", v.major, v.minor),
+        None => "no PV".to_string(),
+    };
+    let v4 = params
+        .cost_models
+        .as_ref()
+        .and_then(|cm| cm.plutus_v4.as_ref())
+        .map(|m| format!("Plutus V4: {} params", m.values.len()))
+        .unwrap_or_else(|| "no Plutus V4".to_string());
+    format!(
+        "PParams ({pv}, max tx {} bytes, {v4})",
+        fmt_u64(params.max_tx_size)
+    )
+}
+
+/// Runs the #938 check comparing merged `pallas-utxorpc` against open PR #938 on three Dijkstra inputs.
+pub fn check_utxorpc_before_v1() -> UtxoRpcBeforeV1Check {
+    let merged_mapper = pallas_utxorpc::v1beta::Mapper::new(EmptyLedger);
+    let pr938_mapper = pr938_pallas_utxorpc::v1beta::Mapper::new(Pr938EmptyLedger);
+
+    let proposal_cbor = hex::decode(include_str!("../fixtures/dijkstra-param-change.tx").trim())
+        .expect("valid dijkstra-param-change.tx hex");
+    let merged_proposal_tx = MultiEraTx::decode_for_era(Era::Dijkstra, &proposal_cbor)
+        .expect("merged decodes dijkstra-param-change.tx");
+    let merged_proposals = merged_proposal_tx.gov_proposals();
+    let merged_proposal = catch_map(
+        || merged_mapper.map_gov_proposal(&merged_proposals[0]),
+        summarize_proposal,
+    );
+    let pr938_proposal_tx =
+        pr938_trv::MultiEraTx::decode_for_era(pr938_trv::Era::Dijkstra, &proposal_cbor)
+            .expect("pr938 decodes dijkstra-param-change.tx");
+    let pr938_proposals = pr938_proposal_tx.gov_proposals();
+    let open_pr_proposal = catch_map(
+        || pr938_mapper.map_gov_proposal(&pr938_proposals[0]),
+        summarize_proposal,
+    );
+
+    let redeemer_cbor =
+        hex::decode(include_str!("../fixtures/dijkstra-guarding-redeemer.tx").trim())
+            .expect("valid dijkstra-guarding-redeemer.tx hex");
+    let merged_redeemer_tx = MultiEraTx::decode_for_era(Era::Dijkstra, &redeemer_cbor)
+        .expect("merged decodes dijkstra-guarding-redeemer.tx");
+    let merged_redeemers = merged_redeemer_tx.redeemers();
+    let merged_guarding = merged_redeemers
+        .iter()
+        .find(|r| r.multi_era_tag() == MultiEraRedeemerTag::Guarding)
+        .expect("merged fixture holds guarding redeemer");
+    let merged_redeemer = catch_map(
+        || merged_mapper.map_redeemer(merged_guarding),
+        summarize_redeemer,
+    );
+    let pr938_redeemer_tx =
+        pr938_trv::MultiEraTx::decode_for_era(pr938_trv::Era::Dijkstra, &redeemer_cbor)
+            .expect("pr938 decodes dijkstra-guarding-redeemer.tx");
+    let pr938_redeemers = pr938_redeemer_tx.redeemers();
+    let pr938_guarding = pr938_redeemers
+        .iter()
+        .find(|r| r.multi_era_tag() == pr938_trv::MultiEraRedeemerTag::Guarding)
+        .expect("pr938 fixture holds guarding redeemer");
+    let open_pr_redeemer = catch_map(
+        || pr938_mapper.map_redeemer(pr938_guarding),
+        summarize_redeemer,
+    );
+
+    let merged_pp = sample_dijkstra_pparams!(pallas_primitives, pallas_validate);
+    let merged_pparams = catch_map(|| merged_mapper.map_pparams(merged_pp), summarize_pparams);
+    let pr938_pp = sample_dijkstra_pparams!(pr938_pallas_primitives, pr938_pallas_validate);
+    let open_pr_pparams = catch_map(|| pr938_mapper.map_pparams(pr938_pp), summarize_pparams);
+
+    let cases = vec![
+        UtxoRpcMapCase {
+            name: "Parameter change proposal",
+            source: "test_data/dijkstra-param-change.tx",
+            merged: merged_proposal,
+            open_pr: open_pr_proposal,
+        },
+        UtxoRpcMapCase {
+            name: "Guarding redeemer",
+            source: "test_data/dijkstra-guarding-redeemer.tx",
+            merged: merged_redeemer,
+            open_pr: open_pr_redeemer,
+        },
+        UtxoRpcMapCase {
+            name: "Dijkstra protocol parameters",
+            source: "DijkstraProtParams (PV 12.1)",
+            merged: merged_pparams,
+            open_pr: open_pr_pparams,
+        },
+    ];
+    let merged_mapped = cases
+        .iter()
+        .filter(|c| matches!(c.merged, MapCallOutcome::Mapped { .. }))
+        .count();
+    let merged_panicked = cases
+        .iter()
+        .filter(|c| matches!(c.merged, MapCallOutcome::Panicked))
+        .count();
+    let open_pr_mapped = cases
+        .iter()
+        .filter(|c| matches!(c.open_pr, MapCallOutcome::Mapped { .. }))
+        .count();
+    let open_pr_panicked = cases
+        .iter()
+        .filter(|c| matches!(c.open_pr, MapCallOutcome::Panicked))
+        .count();
+
+    UtxoRpcBeforeV1Check {
+        pr: 938,
+        revision: PR938_REVISION,
+        cases,
+        merged_mapped,
+        merged_panicked,
+        open_pr_mapped,
+        open_pr_panicked,
+    }
+}
+
+/// Runs all startup capability checks for merged Dijkstra features and open PR #938.
 pub fn run() -> StartupChecks {
     StartupChecks {
         utxo_scripts: check_utxo_scripts(),
         governance_map: check_governance_map(),
         dijkstra_params: check_dijkstra_params(),
         reward_order: check_reward_order(),
+        utxorpc_before_v1: check_utxorpc_before_v1(),
     }
 }
 
@@ -550,5 +891,39 @@ mod tests {
         assert!(r.before_status.contains("sort_reward_accounts"));
         assert!(r.before_status.contains("phase2"));
         assert!(r.sorted_set_note.contains("withdrawals_sorted_set"));
+    }
+
+    #[test]
+    fn utxorpc_before_v1_panics_on_merged_and_maps_on_pr938() {
+        let checks = run();
+        let u = &checks.utxorpc_before_v1;
+        assert_eq!(u.pr, 938);
+        assert_eq!(u.revision, PR938_REVISION);
+        assert_eq!(u.cases.len(), 3);
+        assert_eq!(u.merged_mapped, 0);
+        assert_eq!(u.merged_panicked, 3);
+        assert_eq!(u.open_pr_mapped, 3);
+        assert_eq!(u.open_pr_panicked, 0);
+        for case in &u.cases {
+            assert_eq!(case.merged, MapCallOutcome::Panicked, "{}", case.name);
+        }
+        assert!(
+            matches!(&u.cases[0].open_pr, MapCallOutcome::Mapped { summary } if summary.contains("ParameterChangeAction") && summary.contains("100,000,000,000")),
+            "{:?}",
+            u.cases[0].open_pr
+        );
+        assert!(
+            matches!(&u.cases[1].open_pr, MapCallOutcome::Mapped { summary } if summary.contains("Unspecified") && summary.contains("3723616606")),
+            "{:?}",
+            u.cases[1].open_pr
+        );
+        assert!(
+            matches!(&u.cases[2].open_pr, MapCallOutcome::Mapped { summary } if summary.contains("PV 12.1") && summary.contains("Plutus V4")),
+            "{:?}",
+            u.cases[2].open_pr
+        );
+        let serialized = serde_json::to_string(u).unwrap();
+        assert!(!serialized.contains("unimplemented"), "{serialized}");
+        assert!(!serialized.contains("not yet implemented"), "{serialized}");
     }
 }
