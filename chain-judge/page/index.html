@@ -110,6 +110,12 @@
     <div id="leios-body">Waiting for the relay to offer an endorser block.</div>
   </section>
 
+  <section id="txbuilder">
+    <h2>Transaction builder redeemer encoding</h2>
+    <p class="note">Built at startup with open PR #937 and never submitted to any network.</p>
+    <div id="txbuilder-body">Loading.</div>
+  </section>
+
   <h2>Live feed</h2>
   <p class="note">Click a block to compare both revisions, or open the <a id="latest-certifying" href="#block/latest-certifying">latest certifying block</a>.</p>
   <table class="feed">
@@ -505,6 +511,20 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     box.replaceChildren(...parts);
   }
 
+  function renderTxBuilder(t) {
+    const box = document.getElementById("txbuilder-body");
+    if (!t) return;
+    const listBadge = el("span", { className: "fail", textContent: t.list_form.encoding + " (rejected in PV 12)" });
+    const mapBadge = el("span", { className: "pass", textContent: t.map_form.encoding + " (accepted in PV 12)" });
+    const card = pair("Same Plutus spend, two redeemer encodings", "", null, [
+      line(t.list_form.method + " (tx " + t.list_form.tx_hash.slice(0, 16) + "..., " + t.list_form.tx_bytes_len + " bytes)", t.list_form.redeemer_marked, listBadge),
+      [el("div", { className: "cause fail", textContent: "Ledger PV 12 rejection: \"" + t.pv12_list_error + "\"" })],
+      line(t.map_form.method + " (tx " + t.map_form.tx_hash.slice(0, 16) + "..., " + t.map_form.tx_bytes_len + " bytes)", t.map_form.redeemer_marked, mapBadge),
+      [el("div", { className: "who", textContent: "Built locally at startup with open PR #" + t.pr + " (" + t.revision + "). Not submitted anywhere." })],
+    ]);
+    box.replaceChildren(card);
+  }
+
   function render(v) {
     view = v;
     const mergedLink = document.getElementById("merged-link");
@@ -524,6 +544,7 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
     document.getElementById("prs").replaceChildren(...v.prs.map(prCard));
     renderNode(v.node);
     renderLeios(v.leios);
+    renderTxBuilder(v.txbuilder);
     document.getElementById("feed").replaceChildren(...v.feed.map(row));
     document.getElementById("latest-certifying").textContent = v.latest_certifying === null ? "latest certifying block (none yet)" : "latest certifying block, " + v.latest_certifying.toLocaleString();
     if (openIndex !== null && openWaits) openFromHash(false);

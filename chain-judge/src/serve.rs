@@ -1,6 +1,7 @@
 //! Serves the page, a JSON snapshot of its view and a stream of the view on every change.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Path, State};
@@ -18,17 +19,19 @@ use crate::generated::{GENERATED, Generated};
 use crate::judge::Judgement;
 use crate::leios::SharedLeios;
 use crate::node::SharedNode;
+use crate::txbuilder::TxBuilderComparison;
 use crate::view::{View, view};
 
 /// The page, one HTML file that reads the stream.
 const PAGE: &str = include_str!("../page/index.html");
 
-/// What every request reads: the followed chain, node queries, Leios state, change signal and relay address.
+/// What every request reads: the followed chain, node queries, Leios state, txbuilder sample, change signal and relay address.
 #[derive(Clone)]
 pub struct Served {
     pub shared: Shared,
     pub node: SharedNode,
     pub leios: SharedLeios,
+    pub txbuilder: Arc<TxBuilderComparison>,
     pub changed: watch::Receiver<()>,
     pub relay: String,
 }
@@ -49,7 +52,13 @@ fn current(served: &Served) -> View {
     let followed = served.shared.lock().unwrap();
     let node = served.node.lock().unwrap().clone();
     let leios = served.leios.lock().unwrap().clone();
-    view(&followed, node, leios, &served.relay)
+    view(
+        &followed,
+        node,
+        leios,
+        (*served.txbuilder).clone(),
+        &served.relay,
+    )
 }
 
 async fn state(State(served): State<Served>) -> Json<View> {

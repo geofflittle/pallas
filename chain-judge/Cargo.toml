@@ -18,6 +18,9 @@ base-pallas-crypto = { package = "pallas-crypto", git = "https://github.com/txpi
 base-pallas-traverse = { package = "pallas-traverse", git = "https://github.com/txpipe/pallas", rev = "1cc2fe8bab0f6f42f4b29f41ad69bff0f92b8d6c", features = ["unstable"] }
 pr835-pallas-traverse = { package = "pallas-traverse", git = "https://github.com/geofflittle/pallas", rev = "3428bbdbf6c3d05c25293eb12c8fa993b85e63c5", features = ["unstable"] }
 pr835-pallas-utxorpc = { package = "pallas-utxorpc", git = "https://github.com/geofflittle/pallas", rev = "3428bbdbf6c3d05c25293eb12c8fa993b85e63c5", features = ["unstable"] }
+pr937-pallas-txbuilder = { package = "pallas-txbuilder", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
+pr937-pallas-addresses = { package = "pallas-addresses", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
+pr937-pallas-crypto = { package = "pallas-crypto", git = "https://github.com/geofflittle/pallas", rev = "230320d9a8ea44013107082a8612059731ac7133" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

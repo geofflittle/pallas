@@ -136,7 +136,7 @@ pub fn list() -> Vec<PrItem> {
             PrState::Open,
             "open",
             "Builds transactions with map encoded redeemers accepted from protocol version 12 onward.",
-            None,
+            Some("#txbuilder"),
         ),
     ];
 

@@ -9,6 +9,7 @@ use crate::judge::Judgement;
 use crate::leios::LeiosState;
 use crate::node::NodeState;
 use crate::prs::{PRS, PrItem};
+use crate::txbuilder::TxBuilderComparison;
 
 /// The merged upstream pallas revision the manifest pins.
 pub const MERGED_REVISION: &str = "e5714a924";
@@ -40,6 +41,7 @@ pub struct View {
     pub prs: &'static [PrItem],
     pub node: NodeState,
     pub leios: LeiosState,
+    pub txbuilder: TxBuilderComparison,
     pub feed: Vec<FeedRow>,
 }
 
@@ -82,7 +84,13 @@ pub struct FeedRow {
 }
 
 /// The page's view of the followed chain.
-pub fn view(followed: &Followed, node: NodeState, leios: LeiosState, relay: &str) -> View {
+pub fn view(
+    followed: &Followed,
+    node: NodeState,
+    leios: LeiosState,
+    txbuilder: TxBuilderComparison,
+    relay: &str,
+) -> View {
     let c = followed.chain.counts();
     let live = |pass: usize, waiting: usize| Cell::Live {
         pass,
@@ -159,6 +167,7 @@ pub fn view(followed: &Followed, node: NodeState, leios: LeiosState, relay: &str
         prs: &PRS,
         node,
         leios,
+        txbuilder,
         feed,
     }
 }
@@ -196,6 +205,7 @@ pub(crate) mod tests {
             &followed(),
             NodeState::Disconnected,
             LeiosState::default(),
+            crate::txbuilder::build_comparison(),
             "relay:3001",
         ))
         .unwrap()
@@ -430,10 +440,16 @@ pub(crate) mod tests {
         let merged = revisions(manifest, "pallas-");
         let base = revisions(manifest, "base-pallas-");
         let pr835 = revisions(manifest, "pr835-pallas-");
-        assert!(!merged.is_empty() && !base.is_empty() && !pr835.is_empty());
+        let pr937 = revisions(manifest, "pr937-pallas-");
+        assert!(!merged.is_empty() && !base.is_empty() && !pr835.is_empty() && !pr937.is_empty());
         assert!(merged.iter().all(|r| r.starts_with(MERGED_REVISION)));
         assert!(base.iter().all(|r| r.starts_with(BASE_REVISION)));
         assert!(pr835.iter().all(|r| r.starts_with(PR835_REVISION)));
+        assert!(
+            pr937
+                .iter()
+                .all(|r| r.starts_with(crate::txbuilder::PR937_REVISION))
+        );
     }
 
     #[test]
