@@ -1,4 +1,4 @@
-//! Numbered capability cards for "New since 12/10" (8 merged) and "In review" (4 open PRs).
+//! Numbered capability cards for "New since 12/10" (10 merged) and "In review" (2 open PRs).
 
 use serde::Serialize;
 
@@ -115,7 +115,7 @@ fn recorded_pair(cell: &Cell) -> String {
     }
 }
 
-/// Builds the eight merged capability cards for "New since 12/10".
+/// Builds the ten merged capability cards for "New since 12/10".
 pub fn merged_cards(
     counts: &Counts,
     node: &NodeState,
@@ -486,10 +486,78 @@ pub fn merged_cards(
         }
     };
 
-    vec![card1, card2, card3, card4, card5, card6, card7, card8]
+    let card9 = {
+        let p = &startup.dijkstra_params;
+        let params_ok = p.protocol_version == 12
+            && p.dijkstra_tx_outcome == "UnsupportedEra"
+            && p.conway_tx_outcome == "TxAndProtParamsDiffer";
+        CapabilityCard {
+            number: 9,
+            capability: "Hold Dijkstra, Leios and Peras protocol parameters in pallas-validate.",
+            before: CardReading {
+                value: "Up to Conway".to_string(),
+                note: Some("no Dijkstra variant (1cc2fe8ba)".to_string()),
+                tone: CardTone::Fail,
+            },
+            now: CardReading {
+                value: if params_ok {
+                    "DijkstraProtParams".to_string()
+                } else {
+                    "Check failed".to_string()
+                },
+                note: Some(format!(
+                    "PV {}, returns {}",
+                    p.protocol_version, p.dijkstra_tx_outcome
+                )),
+                tone: if params_ok {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            prs: vec![CardPr::ours(923)],
+            provenance: "run at startup".to_string(),
+            section: Some("#merged-prs"),
+            merged: true,
+        }
+    };
+
+    let card10 = {
+        let r = &startup.reward_order;
+        CapabilityCard {
+            number: 10,
+            capability: "Order raw reward accounts as cardano-ledger does for withdrawal redeemers.",
+            before: CardReading {
+                value: format!("{} of {} match", r.before_matched, r.accounts_total),
+                note: Some("byte order, key before script".to_string()),
+                tone: if r.before_matched == r.accounts_total {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            now: CardReading {
+                value: format!("{} of {} match", r.merged_matched, r.accounts_total),
+                note: Some("network, script before key".to_string()),
+                tone: if r.merged_matched == r.accounts_total {
+                    CardTone::Pass
+                } else {
+                    CardTone::Fail
+                },
+            },
+            prs: vec![CardPr::ours(922)],
+            provenance: "run at startup".to_string(),
+            section: Some("#merged-prs"),
+            merged: true,
+        }
+    };
+
+    vec![
+        card1, card2, card3, card4, card5, card6, card7, card8, card9, card10,
+    ]
 }
 
-/// Builds the four open PR capability cards for "In review".
+/// Builds the two open PR capability cards for "In review".
 pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<CapabilityCard> {
     let card1 = CapabilityCard {
         number: 1,
@@ -537,45 +605,7 @@ pub fn review_cards(counts: &Counts, txbuilder: &TxBuilderComparison) -> Vec<Cap
         merged: false,
     };
 
-    let card3 = CapabilityCard {
-        number: 3,
-        capability: "Order raw reward accounts as cardano-ledger does for withdrawal redeemers.",
-        before: CardReading {
-            value: "Byte order only".to_string(),
-            note: Some("key before script".to_string()),
-            tone: CardTone::Fail,
-        },
-        now: CardReading {
-            value: "Ledger order".to_string(),
-            note: Some("script before key, no panic".to_string()),
-            tone: CardTone::Pass,
-        },
-        prs: vec![CardPr::ours(922)],
-        provenance: "not merged, source verified".to_string(),
-        section: None,
-        merged: false,
-    };
-
-    let card4 = CapabilityCard {
-        number: 4,
-        capability: "Hold Dijkstra, Leios and Peras protocol parameters in pallas-validate.",
-        before: CardReading {
-            value: "Up to Conway".to_string(),
-            note: Some("no Dijkstra variant".to_string()),
-            tone: CardTone::Fail,
-        },
-        now: CardReading {
-            value: "DijkstraProtParams".to_string(),
-            note: Some("unstable, returns UnsupportedEra".to_string()),
-            tone: CardTone::Pass,
-        },
-        prs: vec![CardPr::ours(923)],
-        provenance: "not merged, source verified".to_string(),
-        section: None,
-        merged: false,
-    };
-
-    vec![card1, card2, card3, card4]
+    vec![card1, card2]
 }
 
 #[cfg(test)]
@@ -598,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn merged_cards_cover_all_eight_capabilities_in_order() {
+    fn merged_cards_cover_all_ten_capabilities_in_order() {
         let counts = sample_counts();
         let startup = crate::startup_checks::run();
         let cards = merged_cards(
@@ -607,9 +637,9 @@ mod tests {
             &LeiosState::default(),
             &startup,
         );
-        assert_eq!(cards.len(), 8);
+        assert_eq!(cards.len(), 10);
         let nums: Vec<usize> = cards.iter().map(|c| c.number).collect();
-        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
         let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
         assert_eq!(
             prs,
@@ -622,6 +652,8 @@ mod tests {
                 &[CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
                 &[CardPr::ours(915)],
                 &[CardPr::ours(924)],
+                &[CardPr::ours(923)],
+                &[CardPr::ours(922)],
             ]
         );
         for card in &cards {
@@ -658,6 +690,12 @@ mod tests {
             Some("keys 7, 11, 21, 22, 24 to 27")
         );
         assert_eq!(cards[7].now.value, "2 of 2 mapped");
+        assert_eq!(cards[8].before.value, "Up to Conway");
+        assert_eq!(cards[8].now.value, "DijkstraProtParams");
+        assert_eq!(cards[8].provenance, "run at startup");
+        assert_eq!(cards[9].before.value, "0 of 4 match");
+        assert_eq!(cards[9].now.value, "4 of 4 match");
+        assert_eq!(cards[9].provenance, "run at startup");
     }
 
     #[test]
@@ -727,21 +765,13 @@ mod tests {
     }
 
     #[test]
-    fn review_cards_cover_all_four_open_prs_marked_not_merged() {
+    fn review_cards_cover_both_open_prs_marked_not_merged() {
         let counts = sample_counts();
         let txbuilder = crate::txbuilder::build_comparison();
         let cards = review_cards(&counts, &txbuilder);
-        assert_eq!(cards.len(), 4);
+        assert_eq!(cards.len(), 2);
         let prs: Vec<&[CardPr]> = cards.iter().map(|c| c.prs.as_slice()).collect();
-        assert_eq!(
-            prs,
-            vec![
-                &[CardPr::ours(835)][..],
-                &[CardPr::ours(937)],
-                &[CardPr::ours(922)],
-                &[CardPr::ours(923)],
-            ]
-        );
+        assert_eq!(prs, vec![&[CardPr::ours(835)][..], &[CardPr::ours(937)]]);
         for card in &cards {
             assert!(!card.merged);
             assert!(

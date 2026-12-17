@@ -185,6 +185,24 @@ pub fn list() -> Vec<PrItem> {
             Some("#leios"),
         ),
         (
+            923,
+            PrState::Merged,
+            "feat(validate): add the Dijkstra protocol parameters as unstable",
+            "2026-12-17",
+            "merged 2026-12-17",
+            "Holds Dijkstra, Leios and Peras protocol parameters in pallas-validate under the unstable feature.",
+            Some("#merged-prs"),
+        ),
+        (
+            922,
+            PrState::Merged,
+            "feat(traverse): order raw reward accounts as the ledger does",
+            "2026-12-17",
+            "merged 2026-12-17",
+            "Orders raw reward accounts as cardano-ledger does for script withdrawal redeemer indexes.",
+            Some("#merged-prs"),
+        ),
+        (
             835,
             PrState::Open,
             "feat(utxorpc): map Dijkstra blocks onto the v1 schema as unstable",
@@ -192,24 +210,6 @@ pub fn list() -> Vec<PrItem> {
             "open, from October",
             "Maps Dijkstra blocks, Leios certificates, guards and sub transactions onto UTxO RPC v1.",
             Some("#in-review-v1"),
-        ),
-        (
-            922,
-            PrState::Open,
-            "feat(traverse): order raw reward accounts as the ledger does",
-            "open",
-            "open",
-            "Orders raw reward accounts as cardano-ledger does for script withdrawal redeemer indexes.",
-            None,
-        ),
-        (
-            923,
-            PrState::Open,
-            "feat(validate): add the Dijkstra protocol parameters as unstable",
-            "open",
-            "open",
-            "Holds Dijkstra, Leios and Peras protocol parameters in pallas-validate under the unstable feature.",
-            None,
         ),
         (
             937,
@@ -282,9 +282,14 @@ mod tests {
             .collect();
         assert_eq!(
             merged,
-            BTreeSet::from([873, 875, 876, 911, 914, 915, 918, 919, 920, 924])
+            BTreeSet::from([873, 875, 876, 911, 914, 915, 918, 919, 920, 922, 923, 924])
         );
-        assert_eq!(open, BTreeSet::from([835, 922, 923, 937]));
+        assert_eq!(open, BTreeSet::from([835, 937]));
+        for num in [922, 923] {
+            let item = items.iter().find(|p| p.number == num).unwrap();
+            assert_eq!(item.date, "2026-12-17");
+            assert_eq!(item.detail, "merged 2026-12-17");
+        }
     }
 
     #[test]

@@ -7,28 +7,28 @@
 <style>
   :root { --ink: #1d232b; --muted: #5d6875; --line: #d9dee4; --pass: #17663a; --fail: #a3201d; --wait: #8a5a00; --bg: #fbfbfa; }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
-  main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 48px; }
-  h1 { font-size: 23px; line-height: 1.25; margin: 0 0 4px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 14px 24px 48px; }
+  h1 { font-size: 22px; line-height: 1.2; margin: 0 0 3px; }
   h2 { font-size: 18px; margin: 28px 0 8px; }
-  #new-since h2 { margin: 12px 0 8px; }
+  #new-since h2 { margin: 10px 0 6px; }
   h3 { font-size: 16px; margin: 20px 0 6px; }
   p { margin: 5px 0; }
-  .milestone { font-size: 15px; max-width: 960px; }
-  .status { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .milestone { font-size: 15px; max-width: 960px; margin: 3px 0; }
+  .status { color: var(--muted); font-size: 14px; margin-top: 3px; }
   .status b { color: var(--ink); }
   .error { color: var(--fail); }
   .muted { color: var(--muted); }
-  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .cap-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cap-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
   .cap-card.review { border-color: #e4cf9b; background: #fffdf7; }
-  .cap-title { display: flex; align-items: baseline; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.3; }
+  .cap-title { display: flex; align-items: baseline; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1.25; }
   .cap-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #e8eef5; color: var(--ink); font-size: 12px; font-weight: 700; flex-shrink: 0; }
   .cap-card.review .cap-num { background: #fbf1dc; color: var(--wait); }
   .cap-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .cap-side { background: #f6f7f9; border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  .cap-side { background: #f6f7f9; border-radius: 6px; padding: 4px 8px; min-width: 0; }
   .cap-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); font-weight: 600; }
-  .cap-val { font-size: 18px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 2px; overflow-wrap: anywhere; }
-  .cap-note { font-size: 12px; color: var(--muted); line-height: 1.25; margin-top: 2px; overflow-wrap: anywhere; }
+  .cap-val { font-size: 17px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 1px; overflow-wrap: anywhere; }
+  .cap-note { font-size: 12px; color: var(--muted); line-height: 1.2; margin-top: 1px; overflow-wrap: anywhere; }
   .cap-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
   .cap-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .pr-compact { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
@@ -173,12 +173,12 @@
 
   <section id="merged-prs">
     <h2>Merged since 12/10</h2>
-    <p class="note">Ten PRs from our work merged on txpipe/pallas.</p>
+    <p class="note">Twelve PRs from our work merged on txpipe/pallas.</p>
     <ul id="prs" class="pr-compact"></ul>
     <h3>Also merged on this branch by txpipe</h3>
     <ul id="txpipe-prs" class="pr-compact"></ul>
     <details id="merged-details">
-      <summary>Startup UTxO RPC mapping (#924) and recorded 2026-12-10 counts</summary>
+      <summary>Startup checks (#924, #923, #922) and recorded 2026-12-10 counts</summary>
       <div id="governance-map-body"></div>
       <div id="recorded-ladder-body"></div>
     </details>
@@ -380,7 +380,25 @@ cargo run --release --manifest-path chain-judge/Cargo.toml -- --node-socket /tmp
       el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
       el("div", { className: "cause fail", textContent: g.before_status }),
     ]);
-    document.getElementById("governance-map-body").replaceChildren(govBox);
+    const dp = v.startup.dijkstra_params;
+    const paramsBox = el("div", { className: "pair" }, [
+      el("div", { className: "pair-head" }, [el("span", { textContent: "Dijkstra validation parameters at startup (#923)" })]),
+      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", pallas-validate unstable)" }),
+      el("div", { className: "v", textContent: "Protocol version: " + dp.protocol_version + ", leios_committee_size: " + dp.leios_committee_size + ", peras_cert_boost: " + dp.peras_cert_boost + "\nvalidate_tx (Dijkstra tx): " + dp.dijkstra_tx_outcome + "\nvalidate_tx (Conway tx):   " + dp.conway_tx_outcome }),
+      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ")" }),
+      el("div", { className: "cause fail", textContent: dp.before_status }),
+    ]);
+    const ro = v.startup.reward_order;
+    const rewardBox = el("div", { className: "pair" }, [
+      el("div", { className: "pair-head" }, [el("span", { textContent: "Reward account ordering at startup (#922)" })]),
+      el("div", { className: "who", textContent: "Ledger order (network, script before key, hash)" }),
+      el("div", { className: "v", textContent: ro.expected_order.join(", ") }),
+      el("div", { className: "who", textContent: "Before 12/10 (" + v.base_revision + ", withdrawals_sorted_set): " + ro.before_matched + " of " + ro.accounts_total + " match" }),
+      el("div", { className: "v fail", textContent: ro.before_order.join(", ") }),
+      el("div", { className: "who", textContent: "Merged (" + v.merged_revision + ", cmp_reward_accounts): " + ro.merged_matched + " of " + ro.accounts_total + " match" }),
+      el("div", { className: "v pass", textContent: ro.merged_order.join(", ") }),
+    ]);
+    document.getElementById("governance-map-body").replaceChildren(govBox, paramsBox, rewardBox);
     const recordedPrs = v.prs.filter((p) => p.state === "merged" && p.recorded !== null);
     document.getElementById("recorded-ladder-body").replaceChildren(...recordedPrs.map((p) => {
       const r = p.recorded;
