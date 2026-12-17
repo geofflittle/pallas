@@ -620,7 +620,7 @@ mod tests {
             .nth(1)
             .and_then(|s| s.split("</section>").next())
             .expect("leios section present");
-        for needle in ["#921", "txpipe", "#876", "#918"] {
+        for needle in ["#921", "txpipe with Pascal Grange", "#876", "#918"] {
             assert!(section.contains(needle), "missing {needle} in {section}");
         }
         assert!(

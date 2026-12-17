@@ -53,7 +53,7 @@ pub struct CardReading {
     pub tone: CardTone,
 }
 
-/// One pull request link on a capability card, optionally labelled by outside author.
+/// One pull request link on a capability card, optionally labelled by author.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct CardPr {
     pub number: u32,
@@ -69,9 +69,14 @@ impl CardPr {
 
     /// A pull request authored by txpipe.
     pub const fn txpipe(number: u32) -> Self {
+        Self::credited(number, "txpipe")
+    }
+
+    /// A pull request with an explicit author credit.
+    pub const fn credited(number: u32, by: &'static str) -> Self {
         Self {
             number,
-            by: Some("txpipe"),
+            by: Some(by),
         }
     }
 }
@@ -437,7 +442,11 @@ pub fn merged_cards(
             before_label: None,
             before,
             now,
-            prs: vec![CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
+            prs: vec![
+                CardPr::credited(921, "txpipe with Pascal Grange"),
+                CardPr::ours(876),
+                CardPr::ours(918),
+            ],
             provenance: "live testnet".to_string(),
             section: Some("#leios"),
             merged: true,
@@ -628,7 +637,7 @@ pub fn merged_cards(
             before_label: None,
             before,
             now,
-            prs: vec![CardPr::txpipe(928)],
+            prs: vec![CardPr::credited(928, "txpipe with Pascal Grange")],
             provenance: "sample data".to_string(),
             section: Some("#merged-prs"),
             merged: true,
@@ -774,12 +783,16 @@ mod tests {
                 &[CardPr::ours(875)],
                 &[CardPr::ours(919), CardPr::ours(873)],
                 &[CardPr::ours(920)],
-                &[CardPr::txpipe(921), CardPr::ours(876), CardPr::ours(918)],
+                &[
+                    CardPr::credited(921, "txpipe with Pascal Grange"),
+                    CardPr::ours(876),
+                    CardPr::ours(918),
+                ],
                 &[CardPr::ours(915), CardPr::txpipe(927)],
                 &[CardPr::ours(924)],
                 &[CardPr::ours(923)],
                 &[CardPr::ours(922)],
-                &[CardPr::txpipe(928)],
+                &[CardPr::credited(928, "txpipe with Pascal Grange")],
             ]
         );
         for card in &cards {
