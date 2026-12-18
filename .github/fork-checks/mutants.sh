@@ -41,7 +41,8 @@ steps=$(yq -r '.jobs."ci-test".steps[].run // ""' "$workflow" 2> /dev/null) || v
 
 # Prints each feature set a cargo test step of ci-test runs package $1 with, one per line, an empty line for the default features.
 feature_sets() {
-  local line word prev selected features
+  local line word prev selected features feature kept parts declared
+  declared=" $(jq -r --arg p "$1" '[.packages[] | select(.name == $p) | .features | keys[]] | join(" ")' <<<"$meta") "
   while IFS= read -r line; do
     case $line in "cargo test "*) ;; *) continue ;; esac
     selected=false features="" prev=""
@@ -53,7 +54,13 @@ feature_sets() {
       [ "$word" = --workspace ] && selected=true
       prev=$word
     done
-    if $selected; then printf '%s\n' "$features"; fi
+    $selected || continue
+    kept=""
+    IFS=, read -ra parts <<<"$features"
+    for feature in ${parts[@]+"${parts[@]}"}; do
+      case $declared in *" $feature "*) kept+=${kept:+,}$feature ;; esac
+    done
+    printf '%s\n' "$kept"
   done <<<"$steps" | sort -u
 }
 

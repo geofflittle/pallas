@@ -328,7 +328,8 @@ check schedule-checks-unresolved "$(run bash "$here/schedule.sh")" fail "$t/out"
 head_of fork/pallas checks "$C"
 
 # mutants.sh
-# The stand in for cargo: "metadata" prints $MFAKE/metadata.json, "mutants --list" prints $MFAKE/list.json, and a mutants run
+# The stand in for cargo: "metadata" prints $MFAKE/metadata.json, "mutants --list" prints $MFAKE/list.json, a mutants run
+# naming a feature its package lacks in the metadata exits 4 as cargo-mutants does, and any other mutants run
 # writes the outcomes file named by $MFAKE/<package>@<features>, lines of a mutant name (or baseline) and its summary (with optional :Test or :Build phase), tab separated,
 # prints a MISSED line per missed mutant as cargo-mutants does, and exits with the number in that file's .exit, 0 when absent. Every call is logged.
 export MFAKE="$t/mfake"
@@ -352,6 +353,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 if $list; then cat "$MFAKE/list.json"; exit; fi
+for feature in ${features//,/ }; do
+  jq -e --arg p "$pkg" --arg f "$feature" '.packages[] | select(.name == $p) | .features | has($f)' "$MFAKE/metadata.json" > /dev/null \
+    || { echo "error: the package '$pkg' does not contain this feature: $feature" >&2; exit 4; }
+done
 spec="$MFAKE/$pkg@$features"
 if [ -f "$spec" ]; then
   mkdir -p "$out/mutants.out"
@@ -365,13 +370,13 @@ fi
 exit "$(cat "$spec.exit" 2>/dev/null || echo 0)"
 CARGO
 chmod +x "$MFAKE/bin/cargo"
-printf 'jobs:\n  ci-test:\n    steps:\n      - run: cargo build --workspace --all-targets\n      - run: cargo test --workspace\n      - run: cargo test -p pallas-primitives -p other --features unstable\n' > "$t/ci.yml"
+printf 'jobs:\n  ci-test:\n    steps:\n      - run: cargo build --workspace --all-targets\n      - run: cargo test --workspace\n      - run: cargo test -p pallas-primitives -p other -p pallas-txbuilder --features unstable\n      - run: cargo test -p pallas-traverse -p pallas-txbuilder --features unstable,blueprint\n' > "$t/ci.yml"
 # pallas-traverse depends on pallas-primitives, pallas-txbuilder on pallas-traverse, build-user through its build script and dev-user
 # through its tests. dev-chain depends on dev-user alone, and registry-user on a pallas-primitives that is not the workspace's.
 jq -n '{packages: [
   {name: "pallas-primitives", features: {default: ["json"], json: ["serde_json"], serde_json: ["dep:serde_json"], unstable: [], blueprint: []}, dependencies: []},
   {name: "pallas-traverse", features: {unstable: []}, dependencies: [{name: "pallas-primitives", kind: null, path: "/w/pallas-primitives"}]},
-  {name: "pallas-txbuilder", features: {}, dependencies: [{name: "pallas-traverse", kind: null, path: "/w/pallas-traverse"}]},
+  {name: "pallas-txbuilder", features: {blueprint: []}, dependencies: [{name: "pallas-traverse", kind: null, path: "/w/pallas-traverse"}]},
   {name: "build-user", features: {unstable: []}, dependencies: [{name: "pallas-primitives", kind: "build", path: "/w/pallas-primitives"}]},
   {name: "dev-user", features: {}, dependencies: [{name: "pallas-primitives", kind: "dev", path: "/w/pallas-primitives"}]},
   {name: "dev-chain", features: {unstable: []}, dependencies: [{name: "dev-user", kind: null, path: "/w/dev-user"}]},
@@ -478,6 +483,14 @@ check mutants-no-outcomes "$(mutants "$head" "$base")" fail "$t/out" "no outcome
 outcomes "" Success CaughtMutant CaughtMutant
 echo 1 > "$MFAKE/pallas-primitives@.exit"
 check mutants-usage-exit "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
+M3='pallas-txbuilder/src/c.rs:1:14: replace c with ()'
+jq -n --arg m3 "$M3" '[{name: $m3, package: "pallas-txbuilder", file: "pallas-txbuilder/src/c.rs", span: {start: {line: 1}}}]' > "$MFAKE/list.json"
+printf 'baseline\tSuccess\n%s\tCaughtMutant\n' "$M3" > "$MFAKE/pallas-txbuilder@"
+cp "$MFAKE/pallas-txbuilder@" "$MFAKE/pallas-txbuilder@blueprint"
+check mutants-undeclared-feature "$(mutants "$head" "$base")" pass "$t/out" "VERDICT mutants: CLEAN mutants=1 caught=1 unviable=0 runs=2"
+calls=$(awk '{ for (i = 1; i < NF; i++) if ($i == "--package") printf "%s@%s ", $(i + 1), ($(i + 2) == "--features" ? $(i + 3) : "default") }' "$MFAKE/calls")
+[ "$calls" = "pallas-txbuilder@default pallas-txbuilder@blueprint " ] && check mutants-undeclared-feature-calls pass pass "$MFAKE/calls" "--features blueprint" \
+  || check mutants-undeclared-feature-calls fail pass "$MFAKE/calls" "runs of pallas-txbuilder with default features and blueprint alone, got $calls"
 echo 'not json' > "$MFAKE/list.json"
 check mutants-list-unread "$(mutants "$head" "$base")" fail "$t/out" "VERDICT mutants: FAILED"
 unset MFAKE
