@@ -1,0 +1,153 @@
+name: Try mutants on leios-musashi fork commits
+
+on:
+  push:
+    branches:
+      - chore/measure-mutants-of-leios-musashi-fork-commits
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REPO: SundaeSwap-finance/pallas
+  HEAD_SHA: ad8702077c772992483d0830796b7c1661aadc9c
+  BASE_SHA: 94d7a9251a8e20557e1396ae72e486f86b7bd5d1
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Plan and warm cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: checks
+          sparse-checkout: |
+            .github/fork-checks
+            .github/workflows
+      - name: Check out leios-musashi tree
+        run: |
+          git init -q tree
+          git -C tree remote add origin "https://github.com/${SOURCE_REPO}.git"
+          git -C tree fetch -q origin "$HEAD_SHA" "$BASE_SHA"
+          git -C tree -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA"
+          git -C tree submodule update -q --init --recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tree -> ../target
+          shared-key: try-mutants-leios-musashi
+          save-if: "true"
+          cache-on-failure: true
+      - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Plan shards
+        id: plan
+        env:
+          WORKFLOW: tree/.github/workflows/ci.yml
+          OUT: ${{ runner.temp }}/plan
+        run: bash checks/.github/fork-checks/try-mutants.sh plan tree "$HEAD_SHA" "$BASE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants-plan
+          path: ${{ runner.temp }}/plan
+      - name: Warm dependency cache
+        working-directory: tree
+        run: |
+          cargo test --no-run --workspace
+          cargo test --no-run -p pallas-primitives -p leios-testnet -p pallas -p pallas-hardano -p pallas-traverse -p pallas-utxorpc -p pallas-validate -p u5c-chain-oracle -p pallas-network --features unstable
+          cargo test --no-run -p pallas-primitives --features unstable,blueprint
+          cargo test --no-run -p pallas-network --features blueprint
+          cargo test --no-run -p pallas-validate -p pallas --features phase2
+          cargo test --no-run -p pallas-validate -p pallas --features phase2,unstable
+
+  shard:
+    name: ${{ matrix.id }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: checks
+          sparse-checkout: |
+            .github/fork-checks
+      - name: Check out leios-musashi tree
+        run: |
+          git init -q tree
+          git -C tree remote add origin "https://github.com/${SOURCE_REPO}.git"
+          git -C tree fetch -q origin "$HEAD_SHA" "$BASE_SHA"
+          git -C tree -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA"
+          git -C tree submodule update -q --init --recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutants-plan
+          path: ${{ runner.temp }}/plan
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tree -> ../target
+          shared-key: try-mutants-leios-musashi
+          save-if: "false"
+      - run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run mutant shard
+        env:
+          OUT: ${{ runner.temp }}/shard
+        run: |
+          bash checks/.github/fork-checks/try-mutants.sh shard tree "${{ runner.temp }}/plan" \
+            "${{ matrix.id }}" "${{ matrix.pkg }}" "${{ matrix.features }}" "${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants-shard-${{ matrix.id }}
+          path: ${{ runner.temp }}/shard
+
+  combine:
+    name: Combine mutant shards
+    needs: [plan, shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: checks
+          sparse-checkout: |
+            .github/fork-checks
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutants-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-shard-*
+          path: ${{ runner.temp }}/shards
+      - name: Combine outcomes
+        env:
+          OUT: ${{ runner.temp }}/combined
+        run: bash checks/.github/fork-checks/try-mutants.sh combine "${{ runner.temp }}/plan" "${{ runner.temp }}/shards"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants-combined
+          path: ${{ runner.temp }}/combined
