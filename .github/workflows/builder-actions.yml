@@ -1,0 +1,48 @@
+name: Builder actions
+
+on:
+  push:
+    branches:
+      - leios-musashi
+      - "lq/candidate/leios-musashi/**"
+      - feat/check-day-one-builder-actions-on-protocol-12
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+  NODE_VERSION: 11.3.0
+
+jobs:
+  builder-actions:
+    name: Builder actions on protocol 12
+    if: github.repository == 'SundaeSwap-finance/pallas' || github.repository == 'geofflittle/pallas'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test the comparison
+        working-directory: builder-actions
+        run: cargo test --package builder-actions --package read-transactions
+      - name: Download cardano-node
+        run: |
+          mkdir "$RUNNER_TEMP/cardano-node"
+          curl --fail --location --retry 3 --silent --show-error \
+            --output "$RUNNER_TEMP/cardano-node.tar.gz" \
+            "https://github.com/IntersectMBO/cardano-node/releases/download/$NODE_VERSION/cardano-node-$NODE_VERSION-linux-amd64.tar.gz"
+          tar --extract --gzip --file "$RUNNER_TEMP/cardano-node.tar.gz" --directory "$RUNNER_TEMP/cardano-node"
+      - name: Check the actions on both trees
+        run: >-
+          cargo run --manifest-path builder-actions/Cargo.toml --package builder-actions --
+          "$RUNNER_TEMP/cardano-node/bin" "$RUNNER_TEMP/builder-actions"
