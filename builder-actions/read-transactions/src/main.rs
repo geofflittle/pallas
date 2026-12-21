@@ -60,7 +60,11 @@ async fn read(chain: Arc<Chain>) -> Result<Vec<String>, Stop> {
             sample_outputs,
         ),
         ("a transaction that spends a script", spend, spend_outputs),
-        ("a transaction with a sub-transaction", outer, outer_outputs),
+        (
+            "a transaction with a sub-transaction and guards",
+            outer,
+            outer_outputs,
+        ),
     ] {
         let id = &reference.contents.id;
         let transaction = transactions

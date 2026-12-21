@@ -88,8 +88,8 @@ async fn cost(chain: Arc<Chain>) -> Result<Vec<String>, Stop> {
         Ok(costs) => costs,
         Err(Error::WrongEra()) => {
             return Err(Stop::Gap(
-                "known gap: phase2::evaluate_tx returned WrongEra, since pallas has no script \
-                 arguments for a Dijkstra transaction"
+                "known gap: phase2::evaluate_tx returned WrongEra, since it evaluates the scripts \
+                 of transactions up to Conway"
                     .into(),
             ));
         }

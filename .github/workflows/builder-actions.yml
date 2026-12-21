@@ -4,8 +4,8 @@ on:
   push:
     branches:
       - leios-musashi
-      - "lq/candidate/leios-musashi/**"
       - feat/check-day-one-builder-actions-on-protocol-12
+      - "lq/candidate/leios-musashi/**"
   workflow_dispatch:
 
 permissions:
