@@ -81,7 +81,7 @@ const LACKING: [(&str, &str); 33] = [
     ),
     ("let _: held::Enum::Unit;", "Unit"),
     ("let _ = held::module {};", "module"),
-    ("let _: <Local as held::Defaults>::method;", "function"),
+    ("let _: <Local as held::Defaults>::method;", "method"),
     ("let _ = held::Struct::default().method;", "method"),
     ("held::private_function();", "private_function"),
     (
