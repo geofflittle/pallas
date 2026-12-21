@@ -49,7 +49,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test the comparison
         working-directory: builder-actions
-        run: cargo test --no-fail-fast --package builder-actions --package read-transactions
+        run: cargo test --package builder-actions --package read-transactions
       - name: Download cardano-node
         run: |
           mkdir "$RUNNER_TEMP/cardano-node"

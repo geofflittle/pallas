@@ -91,6 +91,13 @@ pub struct Signed {
 impl Transaction {
     /// Reads the output of `cardano-cli debug transaction view`.
     pub fn from_view(id: &str, view: &Value) -> Result<Self, String> {
+        let mut fields = view.as_object().into_iter().flat_map(|view| view.keys());
+        if let Some(field) = fields.find(|field| {
+            !COMPARED.contains(&field.as_str()) && !NOT_COMPARED.contains(&field.as_str())
+        }) {
+            return Err(format!("unknown transaction view field {field}"));
+        }
+
         let list = |key: &str| match &view[key] {
             Value::Null => Ok(vec![]),
             Value::Array(items) => Ok(items.clone()),

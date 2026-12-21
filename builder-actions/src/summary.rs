@@ -64,11 +64,13 @@ pub struct Results {
 }
 
 impl Results {
-    /// Runs `check` on the name and commit of each tree.
+    /// Runs `check` on the name and commit of each tree, once when both trees
+    /// are the same commit.
     pub fn of(trees: &Trees, mut check: impl FnMut(&str, &str) -> TreeOutcomes) -> Self {
         Self {
             upstream: check(UPSTREAM, &trees.upstream),
-            leios_upstream: Some(check(LEIOS_UPSTREAM, &trees.leios_upstream)),
+            leios_upstream: (trees.leios_upstream != trees.upstream)
+                .then(|| check(LEIOS_UPSTREAM, &trees.leios_upstream)),
         }
     }
 

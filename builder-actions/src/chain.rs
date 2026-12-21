@@ -294,9 +294,23 @@ impl Chain {
 /// Waits until `tip` returns a later block than it returned first.
 fn wait_for_next_block(
     mut tip: impl FnMut() -> Result<Tip, Stop>,
-    _limit: Duration,
+    limit: Duration,
 ) -> Result<(), Stop> {
-    tip().map(|_| ())
+    let start = Instant::now();
+    let last = tip()?.block;
+
+    while tip()?.block <= last {
+        if start.elapsed() >= limit {
+            return Err(Stop::Setup(format!(
+                "no block came after block {last} in {} s",
+                limit.as_secs()
+            )));
+        }
+
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

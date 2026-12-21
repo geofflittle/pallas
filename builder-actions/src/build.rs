@@ -8,8 +8,14 @@ use serde_json::Value;
 
 use crate::outcome::{IntoStop, Stop};
 
-/// The rustc errors for an item a crate does not hold.
-const MISSING_ITEM: [&str; 5] = ["E0432", "E0433", "E0560", "E0599", "E0609"];
+/// The rustc errors for a name that is absent, private or of another kind of
+/// item than the code uses.
+const MISSING_ITEM: [&str; 31] = [
+    "E0026", "E0220", "E0223", "E0404", "E0405", "E0407", "E0412", "E0422", "E0423", "E0425",
+    "E0432", "E0433", "E0437", "E0438", "E0451", "E0531", "E0532", "E0533", "E0559", "E0560",
+    "E0573", "E0574", "E0575", "E0576", "E0599", "E0603", "E0609", "E0610", "E0615", "E0616",
+    "E0624",
+];
 
 /// The rustc errors a missing item causes elsewhere.
 const CAUSED_BY_MISSING_ITEM: [&str; 2] = ["E0282", "E0283"];
