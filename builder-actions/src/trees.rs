@@ -9,13 +9,36 @@ pub struct Commit {
     pub parents: Vec<String>,
 }
 
+/// The printed name of [`Trees::upstream`].
+pub const UPSTREAM: &str = "upstream";
+
+/// The printed name of [`Trees::leios_upstream`].
+pub const LEIOS_UPSTREAM: &str = "upstream with the pull requests the fork merges";
+
 /// The commits the check builds against.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trees {
     /// The merge of txpipe `main` into txpipe `dijkstra`.
     pub upstream: String,
-    /// The upstream merge with every open pull request of the fork merged.
-    pub with_open_pull_requests: String,
+    /// The `leios-upstream` commit, which is `upstream` with the pull requests
+    /// the fork merges into it.
+    pub leios_upstream: String,
+}
+
+impl Trees {
+    /// The name and commit of each tree.
+    pub fn lines(&self) -> [String; 2] {
+        let same = if self.leios_upstream == self.upstream {
+            ", the same commit"
+        } else {
+            ""
+        };
+
+        [
+            format!("{UPSTREAM}: commit {}", self.upstream),
+            format!("{LEIOS_UPSTREAM}: commit {}{same}", self.leios_upstream),
+        ]
+    }
 }
 
 /// Reads the output of `git rev-list --parents`.
@@ -42,7 +65,7 @@ pub fn find(
     dijkstra: &HashSet<String>,
 ) -> Result<Trees, String> {
     let mut merges = chain.iter().filter(|commit| commit.parents.len() > 1);
-    let with_open_pull_requests = merges
+    let leios_upstream = merges
         .clone()
         .next()
         .ok_or("the first parent chain holds no merge")?;
@@ -55,7 +78,7 @@ pub fn find(
 
     Ok(Trees {
         upstream: upstream.id.clone(),
-        with_open_pull_requests: with_open_pull_requests.id.clone(),
+        leios_upstream: leios_upstream.id.clone(),
     })
 }
 
@@ -92,9 +115,19 @@ main1
             find(&parse_commits(REV_LIST), &main(), &dijkstra()),
             Ok(Trees {
                 upstream: "base".into(),
-                with_open_pull_requests: "open2".into(),
+                leios_upstream: "open2".into(),
             })
         );
+    }
+
+    #[test]
+    fn both_trees_are_one_commit_when_no_pull_request_is_merged() {
+        let chain = parse_commits("fork1 base\nbase dijkstra2 main2\ndijkstra2 main1\nmain1\n");
+        let trees = find(&chain, &main(), &dijkstra()).unwrap();
+
+        assert_eq!(trees.upstream, "base");
+        assert_eq!(trees.leios_upstream, "base");
+        assert!(trees.lines()[1].ends_with("commit base, the same commit"));
     }
 
     #[test]

@@ -14,15 +14,16 @@ use std::time::{Duration, Instant};
 
 use builder_actions::build::build;
 use builder_actions::chain::Chain;
-use builder_actions::outcome::{Blame, Outcome, Stop};
-use builder_actions::summary::{self, ACTIONS, Action, TreeOutcomes};
+use builder_actions::outcome::{IntoStop, Outcome, Stop};
+use builder_actions::summary::{ACTIONS, Action, Results, TreeOutcomes};
 use builder_actions::trees::{self, Trees};
 
 const UPSTREAM_URL: &str = "https://github.com/txpipe/pallas.git";
-const TREE_NAMES: [&str; 2] = ["upstream", "upstream with open pull requests"];
 
+// The timeout of the job in builder-actions.yml is longer than these limits
+// add up to on two trees with every action.
 const START_LIMIT: Duration = Duration::from_secs(300);
-const ACTION_LIMIT: Duration = Duration::from_secs(600);
+const ACTION_LIMIT: Duration = Duration::from_secs(300);
 const STOP_LIMIT: Duration = Duration::from_secs(30);
 
 fn main() -> ExitCode {
@@ -32,35 +33,27 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
-    let (mut lines, outcomes) = match find_trees() {
-        Ok(Trees {
-            upstream,
-            with_open_pull_requests,
-        }) => {
-            let commits = [upstream, with_open_pull_requests];
-            let lines =
-                [0, 1].map(|tree| format!("{}: commit {}", TREE_NAMES[tree], commits[tree]));
-            let outcomes = [0, 1].map(|tree| {
-                check_tree(TREE_NAMES[tree], &commits[tree], programs, work)
-                    .unwrap_or_else(|error| TreeOutcomes::not_checked(TREE_NAMES[tree], &error))
+    let (mut lines, results) = match find_trees() {
+        Ok(trees) => {
+            let results = Results::of(&trees, |name, commit| {
+                check_tree(name, commit, programs, work)
+                    .unwrap_or_else(|error| TreeOutcomes::not_checked(name, &error))
             });
-            (lines.to_vec(), outcomes)
+            (trees.lines().to_vec(), results)
         }
         Err(error) => (
             vec![],
-            TREE_NAMES.map(|name| {
-                TreeOutcomes::not_checked(name, &format!("finding the trees failed: {error}"))
-            }),
+            Results::not_checked(&format!("finding the trees failed: {error}")),
         ),
     };
-    lines.extend(summary::lines(&outcomes));
+    lines.extend(results.lines());
 
     let printed = print(&lines);
     if let Err(error) = &printed {
         eprintln!("writing the summary failed: {error}");
     }
 
-    if printed.is_ok() && summary::complete(&outcomes) {
+    if printed.is_ok() && results.complete() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

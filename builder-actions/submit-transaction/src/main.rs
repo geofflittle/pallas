@@ -7,7 +7,7 @@ use std::sync::Arc;
 use builder_actions::action::{self, answer};
 use builder_actions::chain::{Chain, Output as ChainOutput, Outputs, Wallet};
 use builder_actions::compare::same;
-use builder_actions::outcome::{Blame, Stop};
+use builder_actions::outcome::{IntoStop, Stop};
 use builder_actions::transactions::SPENDABLE_SCRIPT;
 use pallas::crypto::hash::Hash;
 use pallas::crypto::key::ed25519::SecretKey;

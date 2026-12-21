@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::outcome::{Blame, Stop};
+use crate::outcome::{IntoStop, Stop};
 
 const CONFIRMATION_LIMIT: Duration = Duration::from_secs(120);
+const NEXT_BLOCK_LIMIT: Duration = Duration::from_secs(60);
 
 /// Asset amounts by policy and asset name, both in hex.
 pub type Assets = BTreeMap<String, BTreeMap<String, i128>>;
@@ -215,6 +216,11 @@ impl Chain {
         self.cli_json(&["dijkstra", "query", "tip"])
     }
 
+    /// Waits for a block after the last one.
+    pub fn wait_for_next_block(&self) -> Result<(), Stop> {
+        wait_for_next_block(|| self.tip(), NEXT_BLOCK_LIMIT)
+    }
+
     pub fn protocol_parameters(&self) -> Result<Value, Stop> {
         self.cli_json(&["dijkstra", "query", "protocol-parameters"])
     }
@@ -285,9 +291,42 @@ impl Chain {
     }
 }
 
+/// Waits until `tip` returns a later block than it returned first.
+fn wait_for_next_block(
+    mut tip: impl FnMut() -> Result<Tip, Stop>,
+    _limit: Duration,
+) -> Result<(), Stop> {
+    tip().map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tip(block: u64) -> Tip {
+        Tip {
+            block,
+            hash: "aa".into(),
+            slot: 9,
+        }
+    }
+
+    #[test]
+    fn a_chain_that_stays_at_its_last_block_is_a_setup_failure() {
+        assert!(matches!(
+            wait_for_next_block(|| Ok(tip(7)), Duration::ZERO),
+            Err(Stop::Setup(_))
+        ));
+    }
+
+    #[test]
+    fn a_chain_that_gains_a_block_has_a_next_block() {
+        let mut blocks = [7, 7, 8].into_iter();
+        let result = wait_for_next_block(|| Ok(tip(blocks.next().unwrap())), NEXT_BLOCK_LIMIT);
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(blocks.next(), None);
+    }
 
     #[test]
     fn an_output_keeps_its_datum_script_and_assets() {

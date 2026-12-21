@@ -7,9 +7,9 @@ use std::sync::Arc;
 use builder_actions::action::{self, answer};
 use builder_actions::chain::{Assets, Chain, Output, Outputs, Script, Tip};
 use builder_actions::compare::same;
-use builder_actions::outcome::{Blame, Stop};
+use builder_actions::outcome::{IntoStop, Stop};
 use builder_actions::transactions::{
-    Redeemer, Transaction, sample, script_spend, with_sub_transaction,
+    COMPARED, Redeemer, Transaction, sample, script_spend, with_sub_transaction,
 };
 use pallas::ledger::primitives::conway::DatumOption;
 use pallas::ledger::primitives::dijkstra::{Guards, ScriptRef};
@@ -72,14 +72,15 @@ async fn read(chain: Arc<Chain>) -> Result<Vec<String>, Stop> {
             .find(|transaction| transaction.hash().to_string() == *id)
             .ok_or_else(|| Stop::Gap(format!("no block pallas read holds transaction {id}")))?;
 
-        checked.push(same(name, &reference.contents, &contents(transaction)?)?);
-        checked.push(same(
+        same(
             &format!("the outputs of {name}"),
             &reference_outputs,
             &outputs(transaction)?,
-        )?);
+        )?;
+        checked.push(same(name, &reference.contents, &contents(transaction)?)?);
     }
 
+    checked.push(format!("each by its {}", COMPARED.join(", ")));
     Ok(checked)
 }
 

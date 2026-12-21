@@ -35,16 +35,16 @@ impl From<Result<Vec<String>, Stop>> for Outcome {
     }
 }
 
-/// Names the party an error belongs to.
-pub trait Blame<T> {
-    /// An error of the pallas item `call`.
+/// Turns an error into a [`Stop`].
+pub trait IntoStop<T> {
+    /// Turns an error of the pallas item `call` into a gap.
     fn or_gap(self, call: &str) -> Result<T, Stop>;
 
-    /// An error of the setup step `step`.
+    /// Turns an error of the setup step `step` into a setup failure.
     fn or_setup(self, step: &str) -> Result<T, Stop>;
 }
 
-impl<T, E: Debug> Blame<T> for Result<T, E> {
+impl<T, E: Debug> IntoStop<T> for Result<T, E> {
     fn or_gap(self, call: &str) -> Result<T, Stop> {
         self.map_err(|error| Stop::Gap(format!("{call} returned {error:?}")))
     }

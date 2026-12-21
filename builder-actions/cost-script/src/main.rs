@@ -8,7 +8,7 @@ use std::sync::Arc;
 use builder_actions::action::{self, answer};
 use builder_actions::chain::Chain;
 use builder_actions::compare::same;
-use builder_actions::outcome::{Blame, Stop};
+use builder_actions::outcome::{IntoStop, Stop};
 use builder_actions::transactions::{sample, script_spend};
 use pallas::codec::utils::Nullable;
 use pallas::ledger::primitives::{self, conway, dijkstra};

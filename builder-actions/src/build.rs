@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use crate::outcome::{Blame, Stop};
+use crate::outcome::{IntoStop, Stop};
 
 /// The rustc errors for an item a crate does not hold.
 const MISSING_ITEM: [&str; 5] = ["E0432", "E0433", "E0560", "E0599", "E0609"];

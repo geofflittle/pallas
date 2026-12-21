@@ -6,7 +6,46 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::chain::{Assets, Chain, Outputs};
-use crate::outcome::{Blame, Stop};
+use crate::outcome::{IntoStop, Stop};
+
+/// The fields of a transaction that are compared with cardano-cli, by the
+/// names in its transaction view.
+pub const COMPARED: [&str; 12] = [
+    "id",
+    "era",
+    "inputs",
+    "collateral inputs",
+    "fee",
+    "mint",
+    "metadata",
+    "guards",
+    "required top-level guards",
+    "redeemers",
+    "sub-transactions",
+    "outputs",
+];
+
+/// The other fields of a transaction view of cardano-cli.
+pub const NOT_COMPARED: [&str; 18] = [
+    "account balance intervals",
+    "auxiliary scripts",
+    "certificates",
+    "currentTreasuryValue",
+    "datums",
+    "direct deposits",
+    "governance actions",
+    "reference inputs",
+    "required signers (payment key hashes needed for scripts)",
+    "return collateral",
+    "scripts",
+    "starting account balance intervals",
+    "total collateral",
+    "treasuryDonation",
+    "validity range",
+    "voters",
+    "withdrawals",
+    "witnesses",
+];
 
 /// The CBOR of a Plutus V3 script that accepts every spend.
 pub const SPENDABLE_SCRIPT: &str = "450101002499";
@@ -25,9 +64,9 @@ pub struct Transaction {
     pub fee: Option<u64>,
     pub mint: Assets,
     pub metadata: BTreeMap<String, Value>,
-    /// Credentials, written `keyHash hex`.
+    /// Credentials, written `keyHash hex` or `scriptHash hex`.
     pub guards: Vec<String>,
-    /// Credentials, written `keyHash hex`.
+    /// Credentials, written `keyHash hex` or `scriptHash hex`.
     pub required_top_level_guards: Vec<String>,
     pub redeemers: Vec<Redeemer>,
     pub sub_transactions: Vec<Transaction>,
@@ -455,6 +494,16 @@ mod tests {
         let assets = BTreeMap::from([("746f6b656e".to_string(), 7), ("0a".to_string(), 8)]);
 
         assert_eq!(mint(&view), Ok(Assets::from([("46".to_string(), assets)])));
+    }
+
+    #[test]
+    fn a_view_with_a_field_in_neither_list_is_refused() {
+        let mut view: Value =
+            serde_json::from_str(include_str!("../testdata/outer.view.json")).unwrap();
+        view["another field"] = json!(1);
+
+        let error = Transaction::from_view("id", &view).unwrap_err();
+        assert!(error.contains("another field"), "{error}");
     }
 
     #[test]

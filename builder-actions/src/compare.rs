@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Number, Value};
 
-use crate::outcome::{Blame, Stop};
+use crate::outcome::{IntoStop, Stop};
 
 const DIFFERENCES_SHOWN: usize = 5;
 

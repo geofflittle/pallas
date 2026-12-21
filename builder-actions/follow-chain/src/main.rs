@@ -7,7 +7,7 @@ use std::time::Duration;
 use builder_actions::action::{self, answer};
 use builder_actions::chain::{Chain, Tip};
 use builder_actions::compare::same;
-use builder_actions::outcome::{Blame, Stop};
+use builder_actions::outcome::{IntoStop, Stop};
 use pallas::ledger::traverse::MultiEraBlock;
 use pallas::network::facades::NodeClient;
 use pallas::network::miniprotocols::Point;

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::chain::Chain;
-use crate::outcome::{Blame, Outcome, Stop};
+use crate::outcome::{IntoStop, Outcome, Stop};
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(60);
 
@@ -106,8 +106,8 @@ where
 
     if let Err(Stop::Gap(reason)) = &result {
         chain
-            .tip()
-            .map_err(|stop| Stop::Setup(format!("the node stopped ({stop:?}) after {reason}")))?;
+            .wait_for_next_block()
+            .map_err(|stop| Stop::Setup(format!("the chain stopped ({stop:?}) after {reason}")))?;
     }
 
     result
