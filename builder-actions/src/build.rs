@@ -1,10 +1,12 @@
-//! Reads what `cargo build --message-format=json` says about one package.
+//! Builds the program of one action and tells a missing pallas item from
+//! another failure.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use crate::outcome::Stop;
+use crate::outcome::{Blame, Stop};
 
 /// The rustc errors for an item a crate does not hold.
 const MISSING_ITEM: [&str; 5] = ["E0432", "E0433", "E0560", "E0599", "E0609"];
@@ -12,8 +14,21 @@ const MISSING_ITEM: [&str; 5] = ["E0432", "E0433", "E0560", "E0599", "E0609"];
 /// The rustc errors a missing item causes elsewhere.
 const CAUSED_BY_MISSING_ITEM: [&str; 2] = ["E0282", "E0283"];
 
+/// Builds `package` of the workspace in `directory` and returns its program.
+pub fn build(package: &str, directory: &Path) -> Result<PathBuf, Stop> {
+    let output = Command::new("cargo")
+        .args(["build", "--message-format=json"])
+        .args(["--package", package])
+        .current_dir(directory)
+        .stderr(Stdio::inherit())
+        .output()
+        .or_setup("starting cargo")?;
+
+    program(package, &String::from_utf8_lossy(&output.stdout))
+}
+
 /// The program `package` builds to, or why there is none.
-pub fn program(package: &str, messages: &str) -> Result<PathBuf, Stop> {
+fn program(package: &str, messages: &str) -> Result<PathBuf, Stop> {
     let mut missing = vec![];
     let mut other = vec![];
 
@@ -31,6 +46,10 @@ pub fn program(package: &str, messages: &str) -> Result<PathBuf, Stop> {
         }
         if message["reason"] != "compiler-message" || message["message"]["level"] != "error" {
             continue;
+        }
+
+        if let Some(rendered) = message["message"]["rendered"].as_str() {
+            eprint!("{rendered}");
         }
 
         let text = message["message"]["message"].as_str().unwrap_or("no text");

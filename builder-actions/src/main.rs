@@ -12,7 +12,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use builder_actions::build;
+use builder_actions::build::build;
 use builder_actions::chain::Chain;
 use builder_actions::outcome::{Blame, Outcome, Stop};
 use builder_actions::summary::{self, ACTIONS, Action, TreeOutcomes};
@@ -132,7 +132,7 @@ fn check_tree(
     ]))?;
 
     let source = tree.join("builder-actions");
-    let builds = ACTIONS.map(|action| build_action(&action, &source));
+    let builds = ACTIONS.map(|action| build(action.package, &source));
     let chain = LocalChain::start(programs, &directory)?;
 
     Ok(TreeOutcomes {
@@ -145,18 +145,6 @@ fn check_tree(
             outcome.unwrap_or_else(|stop| Outcome::from(Err(stop)))
         }),
     })
-}
-
-fn build_action(action: &Action, source: &Path) -> Result<PathBuf, Stop> {
-    let output = Command::new("cargo")
-        .args(["build", "--message-format=json-render-diagnostics"])
-        .args(["--package", action.package])
-        .current_dir(source)
-        .stderr(Stdio::inherit())
-        .output()
-        .or_setup("starting cargo")?;
-
-    build::program(action.package, &String::from_utf8_lossy(&output.stdout))
 }
 
 fn run_action(

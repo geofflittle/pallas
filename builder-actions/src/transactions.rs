@@ -131,6 +131,11 @@ fn credential(value: &Value) -> Result<String, String> {
     Ok(format!("{kind} {}", text(hash)?))
 }
 
+/// The hex of a key like `asset 746f6b656e (token)`.
+fn second_word(key: &str) -> String {
+    key.split(' ').nth(1).unwrap_or_default().to_string()
+}
+
 fn mint(value: &Value) -> Result<Assets, String> {
     let policies: BTreeMap<String, BTreeMap<String, i128>> = match value {
         Value::Null => return Ok(Assets::new()),
@@ -142,9 +147,9 @@ fn mint(value: &Value) -> Result<Assets, String> {
         .map(|(policy, assets)| {
             let assets = assets
                 .into_iter()
-                .map(|(name, amount)| (name.replace("asset ", ""), amount))
+                .map(|(name, amount)| (second_word(&name), amount))
                 .collect();
-            (policy.replace("policy ", ""), assets)
+            (second_word(&policy), assets)
         })
         .collect())
 }
@@ -442,6 +447,14 @@ mod tests {
                 steps: 64100,
             }]
         );
+    }
+
+    #[test]
+    fn a_mint_keeps_the_hex_of_a_name_that_is_also_shown_as_text() {
+        let view = json!({"policy 46": {"asset 746f6b656e (token)": 7, "asset 0a": 8}});
+        let assets = BTreeMap::from([("746f6b656e".to_string(), 7), ("0a".to_string(), 8)]);
+
+        assert_eq!(mint(&view), Ok(Assets::from([("46".to_string(), assets)])));
     }
 
     #[test]

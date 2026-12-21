@@ -1,5 +1,7 @@
 //! Costs the script of a transaction and compares the execution units.
 
+use std::collections::BTreeMap;
+use std::fmt::Debug;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -110,12 +112,6 @@ fn parameters(
     system_start: chrono::DateTime<chrono::FixedOffset>,
 ) -> Result<DijkstraProtParams, Stop> {
     let models = &queried.cost_models_for_script_languages;
-    let unknown = models
-        .unknown
-        .iter()
-        .map(|(language, model)| Ok((u8::try_from(*language)?, model.clone())))
-        .collect::<Result<_, std::num::TryFromIntError>>()
-        .or_gap("converting a cost model language")?;
     let pool = &queried.pool_voting_thresholds;
     let drep = &queried.drep_voting_thresholds;
 
@@ -139,7 +135,7 @@ fn parameters(
             plutus_v2: models.plutus_v2.clone(),
             plutus_v3: models.plutus_v3.clone(),
             plutus_v4: models.plutus_v4.clone(),
-            unknown,
+            unknown: by_language(&models.unknown)?,
         },
         execution_costs: primitives::ExUnitPrices {
             mem_price: ratio(&queried.execution_costs.mem_price),
@@ -211,6 +207,17 @@ fn parameters(
             .into(),
         ref_inputs_cost_per_datum_byte: (&queried.ref_inputs_cost_per_datum_byte).into(),
     })
+}
+
+/// Cost models by a language key of the width pallas-primitives gives it.
+fn by_language<K: TryFrom<u64, Error: Debug> + Ord>(
+    models: &BTreeMap<u64, Vec<i64>>,
+) -> Result<BTreeMap<K, Vec<i64>>, Stop> {
+    models
+        .iter()
+        .map(|(language, model)| Ok((K::try_from(*language)?, model.clone())))
+        .collect::<Result<_, K::Error>>()
+        .or_gap("converting a cost model language")
 }
 
 fn ratio(ratio: &RationalNumber) -> primitives::RationalNumber {
